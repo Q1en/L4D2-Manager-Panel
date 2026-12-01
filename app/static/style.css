@@ -107,6 +107,10 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     transition: all 0.2s ease;
 }
 
+.btn[hidden] {
+    display: none;
+}
+
 .btn-primary {
     background-color: var(--text-primary);
     color: var(--bg-primary);
@@ -387,14 +391,79 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     text-decoration: none;
     color: var(--brand-accent);
 }
+.file-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 40px;
+}
+.file-toolbar-default,
+.file-toolbar-bulk {
+    align-items: center;
+    flex-wrap: wrap;
+}
+.file-toolbar-bulk {
+    margin-left: auto;
+}
+.file-toolbar-bulk[hidden],
+.file-toolbar-bulk [hidden] {
+    display: none;
+}
+.selection-count {
+    color: var(--text-secondary);
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+}
 .file-manager .data-table .item-name {
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    min-width: 0;
     cursor: pointer;
     color: var(--text-primary);
     font-weight: 500;
     text-decoration: none;
+}
+.file-manager .data-table .item-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.file-manager .data-table .file-name-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+.file-manager .data-table .checkbox-label input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+}
+.file-manager .data-table .file-select-all {
+    width: fit-content;
+}
+.file-manager .data-table .file-selection {
+    flex-shrink: 0;
+}
+.file-manager .data-table .file-select-all input[type="checkbox"],
+.file-manager .data-table .file-selection input[type="checkbox"] {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.file-manager .data-table thead tr:hover .file-select-all input[type="checkbox"],
+.file-manager .data-table .file-select-all input[type="checkbox"]:checked,
+.file-manager .data-table .file-select-all input[type="checkbox"]:indeterminate,
+.file-manager .data-table .file-select-all input[type="checkbox"]:focus-visible,
+.file-row:hover .file-selection input[type="checkbox"],
+.file-row.is-selected .file-selection input[type="checkbox"],
+.file-selection input[type="checkbox"]:checked,
+.file-selection input[type="checkbox"]:focus-visible {
+    opacity: 1;
+}
+.file-manager .data-table tbody tr.is-selected {
+    background-color: var(--tag-bg-blue);
 }
 .file-manager .data-table .item-name:hover span {
     color: var(--brand-accent);
@@ -609,6 +678,13 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 }
 
 @media (max-width: 720px) {
+    .file-toolbar {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+    .file-toolbar-bulk {
+        margin-left: 0;
+    }
     body {
         padding: var(--space-4);
     }

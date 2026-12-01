@@ -42,20 +42,26 @@
 
             <div class="breadcrumb" id="breadcrumb">/</div>
             
-            <div class="item-actions" style="margin-bottom: var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-start;">
-                <div id="uploadContainer" style="position: relative;">
-                    <button class="btn btn-primary" id="uploadBtn"><i data-feather="upload" style="width:16px;"></i>上传</button>
-                    <div id="uploadOptions" class="upload-options">
-                        <button class="btn btn-secondary" id="uploadFileBtn"><i data-feather="file" style="width:16px;"></i>上传文件</button>
-                        <button class="btn btn-secondary" id="uploadFolderBtn"><i data-feather="folder" style="width:16px;"></i>上传文件夹</button>
+            <div class="file-toolbar" style="margin-bottom: var(--space-4);">
+                <div class="item-actions file-toolbar-default">
+                    <div id="uploadContainer" style="position: relative;">
+                        <button class="btn btn-primary" id="uploadBtn"><i data-feather="upload" style="width:16px;"></i>上传</button>
+                        <div id="uploadOptions" class="upload-options">
+                            <button class="btn btn-secondary" id="uploadFileBtn"><i data-feather="file" style="width:16px;"></i>上传文件</button>
+                            <button class="btn btn-secondary" id="uploadFolderBtn"><i data-feather="folder" style="width:16px;"></i>上传文件夹</button>
+                        </div>
                     </div>
+                    <input type="file" id="fileInput" style="display: none;" multiple>
+                    <input type="file" id="folderInput" style="display: none;" webkitdirectory directory multiple>
+                    <button class="btn btn-secondary" id="newFolderBtn"><i data-feather="folder-plus" style="width:16px;"></i>新建文件夹</button>
+                    <button class="btn btn-secondary" id="refreshBtn"><i data-feather="refresh-cw" style="width:16px;"></i>刷新</button>
                 </div>
-                <input type="file" id="fileInput" style="display: none;" multiple>
-                <input type="file" id="folderInput" style="display: none;" webkitdirectory directory multiple>
-                <button class="btn btn-secondary" id="newFolderBtn"><i data-feather="folder-plus" style="width:16px;"></i>新建文件夹</button>
-                 <button class="btn btn-secondary" onclick="loadFiles(currentPath, currentDisplayPath)">
-                    <i data-feather="refresh-cw" style="width:16px;"></i>刷新
-                </button>
+                <div class="item-actions file-toolbar-bulk" id="bulkActions" hidden>
+                    <span class="selection-count" id="selectionCount">已选中 0 项</span>
+                    <button class="btn btn-secondary" id="bulkMoveBtn"><i data-feather="move" style="width:16px;"></i>移动</button>
+                    <button class="btn btn-secondary" id="bulkRenameBtn" hidden><i data-feather="edit-3" style="width:16px;"></i>重命名</button>
+                    <button class="btn btn-danger" id="bulkDeleteBtn"><i data-feather="trash-2" style="width:16px;"></i>删除</button>
+                </div>
             </div>
 
             <div id="fileListContainer" style="overflow-x: auto;"></div>
@@ -116,9 +122,9 @@
 <script>
 let currentPath = '';
 let currentDisplayPath = '服务器根目录';
-let pathToMove = '';
-let pathToMoveDisplay = '';
-let pathToMoveType = '';
+let currentFiles = [];
+let selectedFiles = [];
+let pathsToMove = [];
 let moveDestinationPath = '';
 
 // --- 核心API调用函数 ---
@@ -138,6 +144,9 @@ async function apiCall(endpoint, body) {
 // --- 文件列表加载与渲染 ---
 async function loadFiles(path, displayPath) {
     currentPath = path;
+    currentFiles = [];
+    selectedFiles = [];
+    updateSelectionToolbar();
     if (displayPath) {
         currentDisplayPath = displayPath;
     }
@@ -200,6 +209,9 @@ function renderBreadcrumb(path, displayPath) {
 function renderFileList(files, path) {
     const container = document.getElementById('fileListContainer');
     if (!files || files.length === 0) {
+        currentFiles = [];
+        selectedFiles = [];
+        updateSelectionToolbar();
         container.innerHTML = '<div style="text-align: center; padding: var(--space-6); color: var(--text-secondary);">这个文件夹是空的</div>';
         return;
     }
@@ -209,11 +221,12 @@ function renderFileList(files, path) {
         return a.type === 'directory' ? -1 : 1;
     });
 
+    currentFiles = files;
     let tableHTML = `
         <table class="data-table">
         <thead>
             <tr>
-            <th style="width: 50%;">名称</th>
+            <th style="width: 50%;"><label class="checkbox-label file-select-all" title="全选"><input type="checkbox" id="selectAllFiles" onchange="toggleSelectAllFiles(this.checked)"><span>名称</span></label></th>
             <th>大小</th>
             <th>修改日期</th>
             <th class="actions">操作</th>
@@ -221,26 +234,28 @@ function renderFileList(files, path) {
         </thead>
         <tbody>
     `;
-    files.forEach(file => {
+    files.forEach((file, index) => {
         const fullPath = (path ? path + '/' : '') + file.name;
         const fullDisplayPath = (currentDisplayPath ? currentDisplayPath + '/' : '') + file.name;
         const safeFullPath = fullPath.replace(/'/g, "\\'");
         const safeFullDisplayPath = fullDisplayPath.replace(/'/g, "\\'");
         const encodedFullPath = encodeURIComponent(fullPath).replace(/'/g, '%27');
         const encodedFullDisplayPath = encodeURIComponent(fullDisplayPath).replace(/'/g, '%27');
+        const encodedName = encodeURIComponent(file.name).replace(/'/g, '%27');
         const icon = file.type === 'directory' ? 'folder' : 'file';
         const isEditable = /\.(cfg|txt|log|json|xml|ini|sh|vdf|rc|smx|sp)$/i.test(file.name);
         const isUnzippable = /\.(zip|tar|tar\.gz|tgz|rar|7z)$/i.test(file.name);
         const itemClickAction = file.type === 'directory' ? `loadFiles('${safeFullPath}', '${safeFullDisplayPath}')` : `return false;`;
 
         tableHTML += `
-            <tr>
-                <td><a href="#" class="item-name" onclick="${itemClickAction}"><i data-feather="${icon}" class="icon"></i><span>${file.name}</span></a></td>
+            <tr class="file-row">
+                <td><div class="file-name-cell"><label class="checkbox-label file-selection" title="选择"><input type="checkbox" class="file-checkbox" onchange="toggleFileSelection(${index}, this.checked)"></label><a href="#" class="item-name" onclick="${itemClickAction}"><i data-feather="${icon}" class="icon"></i><span>${file.name}</span></a></div></td>
                 <td>${file.size}</td>
                 <td>${file.mtime}</td>
                 <td class="actions">
-                    ${isEditable ? `<button class="btn btn-secondary" onclick="openEditor('${safeFullPath}')" title="编辑"><i data-feather="edit-2"></i></button>` : ''}
+                    ${isEditable ? `<button class="btn btn-secondary" onclick="openEditor('${safeFullPath}')" title="编辑"><i data-feather="edit"></i></button>` : ''}
                     ${isUnzippable ? `<button class="btn btn-secondary" onclick="unzipFile('${safeFullPath}')" title="解压"><i data-feather="archive"></i></button>` : ''}
+                    <button class="btn btn-secondary" onclick="renamePath(decodeURIComponent('${encodedFullPath}'), decodeURIComponent('${encodedName}'))" title="重命名"><i data-feather="edit-3"></i></button>
                     <button class="btn btn-secondary" onclick="openMovePath(decodeURIComponent('${encodedFullPath}'), decodeURIComponent('${encodedFullDisplayPath}'), '${file.type}')" title="移动"><i data-feather="move"></i></button>
                     <button class="btn btn-danger" onclick="deletePath('${safeFullPath}', '${file.type}')" title="删除"><i data-feather="trash-2"></i></button>
                 </td>
@@ -249,6 +264,58 @@ function renderFileList(files, path) {
     });
     tableHTML += `</tbody></table>`;
     container.innerHTML = tableHTML;
+    updateSelectionToolbar();
+}
+
+function toggleFileSelection(index, isSelected) {
+    const file = currentFiles[index];
+    const row = document.querySelectorAll('.file-row')[index];
+    if (!file || !row) return;
+    const selectedFile = {
+        path: joinManagerPath(currentPath, file.name),
+        name: file.name,
+        type: file.type
+    };
+    selectedFiles = isSelected
+        ? [...selectedFiles.filter(item => item.path !== selectedFile.path), selectedFile]
+        : selectedFiles.filter(item => item.path !== selectedFile.path);
+    row.classList.toggle('is-selected', isSelected);
+    updateSelectionToolbar();
+}
+
+function toggleSelectAllFiles(isSelected) {
+    selectedFiles = isSelected
+        ? currentFiles.map(file => ({
+            path: joinManagerPath(currentPath, file.name),
+            name: file.name,
+            type: file.type
+        }))
+        : [];
+    document.querySelectorAll('.file-row').forEach(row => {
+        row.classList.toggle('is-selected', isSelected);
+        const checkbox = row.querySelector('.file-checkbox');
+        if (checkbox) checkbox.checked = isSelected;
+    });
+    updateSelectionToolbar();
+}
+
+function updateSelectAllCheckbox() {
+    const selectAllCheckbox = document.getElementById('selectAllFiles');
+    if (!selectAllCheckbox) return;
+    const totalCount = currentFiles.length;
+    const selectedCount = selectedFiles.length;
+    selectAllCheckbox.checked = totalCount > 0 && selectedCount === totalCount;
+    selectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < totalCount;
+}
+
+function updateSelectionToolbar() {
+    const bulkActions = document.getElementById('bulkActions');
+    const count = selectedFiles.length;
+    bulkActions.hidden = count === 0;
+    document.getElementById('selectionCount').textContent = `已选中 ${count} 项`;
+    document.getElementById('bulkRenameBtn').hidden = count !== 1;
+    updateSelectAllCheckbox();
+    feather.replace();
 }
 
 // --- 文件操作 ---
@@ -295,6 +362,53 @@ async function createFolder() {
     }
 }
 
+async function deleteSelectedPaths() {
+    const count = selectedFiles.length;
+    if (!count) return;
+    const result = await Swal.fire({
+        title: `确定要删除选中的 ${count} 项吗？`,
+        text: '删除后无法恢复。',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: 'var(--status-danger)',
+        confirmButtonText: '是的，删除',
+        cancelButtonText: '取消'
+    });
+    if (!result.isConfirmed) return;
+    try {
+        for (const file of selectedFiles) await apiCall('/api/files/delete', { path: file.path });
+        await Swal.fire('已删除！', `已删除 ${count} 项。`, 'success');
+        loadFiles(currentPath, currentDisplayPath);
+    } catch (error) {
+        Swal.fire('删除失败！', error.message, 'error');
+    }
+}
+
+async function renamePath(path, currentName) {
+    const { value: newName } = await Swal.fire({
+        title: '重命名',
+        input: 'text',
+        inputValue: currentName,
+        inputLabel: '新名称',
+        inputValidator: value => {
+            const normalizedName = value?.trim();
+            if (!normalizedName) return '名称不能为空';
+            if (normalizedName === '.' || normalizedName === '..' || /[\\/]/.test(normalizedName)) return '名称不能包含路径分隔符';
+        },
+        showCancelButton: true,
+        confirmButtonText: '重命名',
+        cancelButtonText: '取消'
+    });
+    if (!newName || newName === currentName) return;
+    try {
+        await apiCall('/api/files/rename', { path, new_name: newName.trim() });
+        await Swal.fire('重命名成功！', `已重命名为“${newName.trim()}”。`, 'success');
+        loadFiles(currentPath, currentDisplayPath);
+    } catch (error) {
+        Swal.fire('重命名失败！', error.message, 'error');
+    }
+}
+
 function closeMoveFolderModal() {
     document.getElementById('moveFolderModal').style.display = 'none';
 }
@@ -314,7 +428,7 @@ function joinManagerPath(parentPath, name) {
 }
 
 function isMoveDestinationInvalid(path) {
-    return pathToMoveType === 'directory' && (path === pathToMove || path.startsWith(`${pathToMove}/`));
+    return pathsToMove.some(item => item.type === 'directory' && (path === item.path || path.startsWith(`${item.path}/`)));
 }
 
 function renderMoveDestinationBreadcrumb(path) {
@@ -406,21 +520,24 @@ async function loadMoveDestinations(path) {
 }
 
 function openMovePath(path, displayPath, type) {
-    pathToMove = path;
-    pathToMoveDisplay = displayPath;
-    pathToMoveType = type;
-    document.getElementById('moveSourcePath').textContent = displayPath;
+    openMovePaths([{ path, displayPath, type }]);
+}
+
+function openMovePaths(items) {
+    if (!items.length) return;
+    pathsToMove = items;
+    const sourceLabel = items.length === 1 ? items[0].displayPath : `已选中的 ${items.length} 项`;
+    document.getElementById('moveSourcePath').textContent = sourceLabel;
     document.getElementById('moveFolderModal').style.display = 'flex';
-    loadMoveDestinations(getMoveRoot(path).path);
+    loadMoveDestinations(getMoveRoot(items[0].path).path);
 }
 
 async function confirmMoveFolder() {
     const root = getMoveRoot(moveDestinationPath);
     const destinationName = moveDestinationPath || root.name;
-    const pathType = pathToMoveType === 'directory' ? '文件夹' : '文件';
     const result = await Swal.fire({
-        title: `确认移动${pathType}吗？`,
-        text: `将“${pathToMoveDisplay}”移动到“${destinationName}”`,
+        title: `确认移动 ${pathsToMove.length} 项吗？`,
+        text: `将选中的项目移动到“${destinationName}”`,
         icon: 'question',
         showCancelButton: true,
         confirmButtonText: '确认移动',
@@ -429,12 +546,11 @@ async function confirmMoveFolder() {
     if (!result.isConfirmed) return;
 
     try {
-        await apiCall('/api/files/move', {
-            source_path: pathToMove,
-            destination_path: moveDestinationPath
-        });
+        for (const item of pathsToMove) {
+            await apiCall('/api/files/move', { source_path: item.path, destination_path: moveDestinationPath });
+        }
         closeMoveFolderModal();
-        await Swal.fire('移动成功!', `${pathType}已移动到目标位置。`, 'success');
+        await Swal.fire('移动成功!', `已将 ${pathsToMove.length} 项移动到目标位置。`, 'success');
         loadFiles(currentPath, currentDisplayPath);
     } catch (error) {
         Swal.fire('移动失败!', error.message, 'error');
@@ -620,8 +736,15 @@ function checkServerStatus() {
 document.addEventListener('DOMContentLoaded', () => {
     checkServerStatus();
     loadFiles('', '服务器根目录');
+    updateSelectionToolbar();
     feather.replace();
     document.getElementById('newFolderBtn').addEventListener('click', createFolder);
+    document.getElementById('refreshBtn').addEventListener('click', () => loadFiles(currentPath, currentDisplayPath));
+    document.getElementById('bulkDeleteBtn').addEventListener('click', deleteSelectedPaths);
+    document.getElementById('bulkMoveBtn').addEventListener('click', () => openMovePaths(selectedFiles.map(file => ({ ...file, displayPath: `${currentDisplayPath}/${file.name}` }))));
+    document.getElementById('bulkRenameBtn').addEventListener('click', () => {
+        if (selectedFiles.length === 1) renamePath(selectedFiles[0].path, selectedFiles[0].name);
+    });
     const uploadBtn = document.getElementById('uploadBtn');
     const uploadOptions = document.getElementById('uploadOptions');
     const uploadContainer = document.getElementById('uploadContainer');

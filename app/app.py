@@ -64,7 +64,7 @@ def login():
     if request.method == 'POST':
         username = request.form.get('username')
         password = request.form.get('password')
-        
+
         if username == PANEL_USER and password == PANEL_PASSWORD:
             session['logged_in'] = True
             logger.log_login_attempt(username, True)
@@ -181,9 +181,9 @@ def api_action():
         command_args = [action]
         if payload:
             command_args.append(payload)
-        
+
         result = run_script(command_args)
-        
+
         if result['success']:
             logger.log_api_call('/api/action', 'POST', api_params, "success")
             return jsonify({"success": True, "message": result.get('output', '操作成功')})
@@ -215,7 +215,7 @@ def api_get_file_content():
     path = data.get('path')
     if not path: return jsonify({"success": False, "error": "缺少路径"}), 400
     logger.log_api_call('/api/files/get_content', 'POST', {'path': path})
-    
+
     result = run_script(['get_file_content', path])
     if result['success']:
         return Response(result['output'], mimetype='text/plain')
@@ -243,6 +243,31 @@ def api_delete_path():
     logger.log_api_call('/api/files/delete', 'POST', {'path': path})
     result = run_script(['delete_path', path])
     return jsonify(result)
+
+@app.route('/api/files/rename', methods=['POST'])
+@login_required
+def api_rename_path():
+    data = request.get_json(silent=True) or {}
+    path = data.get('path')
+    new_name = data.get('new_name')
+
+    if not path or not isinstance(new_name, str) or not new_name.strip():
+        return jsonify({"success": False, "error": "缺少路径或新名称"}), 400
+
+    new_name = new_name.strip()
+    if new_name in {'.', '..'} or '/' in new_name or '\\' in new_name:
+        return jsonify({"success": False, "error": "新名称无效"}), 400
+
+    api_params = {'path': path, 'new_name': new_name}
+    logger.log_api_call('/api/files/rename', 'POST', api_params)
+    result = run_script(['rename_path', path, new_name])
+
+    if result['success']:
+        return jsonify({"success": True, "message": result.get('output', '重命名成功')})
+
+    logger.log_api_call('/api/files/rename', 'POST', api_params, 'failed', result['message'])
+    return jsonify({"success": False, "error": result['message']}), 400
+
 
 @app.route('/api/files/move', methods=['POST'])
 @login_required
@@ -313,7 +338,7 @@ def api_upload_file():
     for file in files:
         if '..' in file.filename:
             continue
-            
+
         # 分割路径，并确保每一部分都不是空字符串
         parts = file.filename.split('/')
         if any(not part for part in parts):
@@ -326,7 +351,7 @@ def api_upload_file():
         try:
             destination_folder = os.path.dirname(destination_path)
             os.makedirs(destination_folder, exist_ok=True)
-            
+
             file.save(destination_path)
             uploaded_files_count += 1
             logger.log_api_call('/api/files/upload', 'POST', {'path': current_path, 'filename': file.filename})

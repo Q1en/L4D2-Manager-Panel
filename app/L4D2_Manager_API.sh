@@ -419,6 +419,38 @@ case "$ACTION" in
         fi
         ;;
 
+    rename_path)
+        source_path="$1"
+        new_name="$2"
+
+        if [ -z "$source_path" ] || [ -z "$new_name" ]; then
+            echo "错误: 源路径和新名称不能为空。" >&2; exit 1
+        fi
+        if [ "$new_name" = "." ] || [ "$new_name" = ".." ] || [[ "$new_name" == *"/"* || "$new_name" == *"\\"* ]]; then
+            echo "错误: 新名称无效。" >&2; exit 1
+        fi
+
+        if ! Resolve-Path "$source_path"; then exit 1; fi
+        real_source_path="$REAL_TARGET_PATH"
+        real_source_base="$REAL_BASE_DIR"
+        if [ "$real_source_path" = "$real_source_base" ]; then
+            echo "错误: 不能重命名文件管理根目录。" >&2; exit 1
+        fi
+        if [ ! -e "$real_source_path" ] && [ ! -L "$real_source_path" ]; then
+            echo "错误: 源文件或文件夹不存在: '$source_path'" >&2; exit 1
+        fi
+
+        destination_target="$(dirname "$real_source_path")/$new_name"
+        if [ -e "$destination_target" ] || [ -L "$destination_target" ]; then
+            echo "错误: 当前目录中已存在同名文件或文件夹。" >&2; exit 1
+        fi
+        if mv -- "$real_source_path" "$destination_target"; then
+            echo "路径 '$source_path' 已重命名为 '$new_name'。"
+        else
+            echo "错误: 重命名路径 '$source_path' 失败。" >&2; exit 1
+        fi
+        ;;
+
     move_path)
         source_path="$1"
         destination_path="$2"
