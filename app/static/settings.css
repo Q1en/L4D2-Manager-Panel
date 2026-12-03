@@ -1,0 +1,641 @@
+/* app/static/settings.css
+ * 独立「系统设置」页面样式：左侧可配置分组 Tab + 右侧内容卡片 + CSS 缩略图可视化单选卡片
+ */
+
+/* --- 顶部页头左上角返回引导 --- */
+.settings-header-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.settings-back-btn {
+    padding: 11px 18px;
+    font-size: 14.5px;
+    line-height: 1.25;
+    box-sizing: border-box;
+}
+
+.settings-header-divider {
+    width: 1px;
+    height: 22px;
+    background-color: var(--border-default, #E5E7EB);
+    flex-shrink: 0;
+}
+
+/* --- 双栏主布局（items-start 避免左右高度互相拉扯） --- */
+.settings-workspace {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+    width: 100%;
+}
+
+/* 左侧分组 Tab 栏 */
+.settings-sidebar {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: var(--border-radius-lg, 12px);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 1px 3px rgba(0, 0, 0, 0.02);
+    padding: 10px;
+    box-sizing: border-box;
+}
+
+.settings-sidebar-caption {
+    padding: 6px 10px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8C8C8C;
+    letter-spacing: 0.03em;
+}
+
+.settings-tab-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.settings-tab-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #4B5563;
+    font-family: var(--font-family);
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    box-sizing: border-box;
+    transition: all 0.16s ease;
+}
+
+.settings-tab-btn:hover {
+    background-color: #F8F9FA;
+    color: #111827;
+}
+
+.settings-tab-btn:focus-visible {
+    outline: none;
+    border-color: #91CAFF;
+    box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.14);
+}
+
+.settings-tab-btn.is-active {
+    background-color: #E6F4FF;
+    border-color: rgba(22, 119, 255, 0.16);
+    color: #0958D9;
+    font-weight: 600;
+}
+
+.settings-tab-icon {
+    width: 17px;
+    height: 17px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: currentColor;
+}
+
+/* 右侧设置内容区（独立白底圆角卡片） */
+.settings-content-card {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: var(--border-radius-lg, 12px);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 1px 3px rgba(0, 0, 0, 0.02);
+    padding: 24px 28px;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.settings-panel-header {
+    padding-bottom: 16px;
+    margin-bottom: 22px;
+    border-bottom: 1px solid #F0F0F0;
+}
+
+.settings-panel-title {
+    margin: 0 0 6px 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #111827;
+    line-height: 1.4;
+}
+
+.settings-panel-desc {
+    margin: 0;
+    font-size: 13.5px;
+    color: #6B7280;
+    line-height: 1.55;
+}
+
+.settings-panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+/* --- 设置项分组块 --- */
+.setting-group-block {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.setting-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.setting-group-label {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #1F2937;
+}
+
+.setting-live-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #389E0D;
+    background: #F6FFED;
+    border: 1px solid #B7EB8F;
+    padding: 3px 9px;
+    border-radius: 999px;
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    pointer-events: none;
+}
+
+.setting-live-status.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* --- 导航模式 2 列可视化单选卡片 --- */
+.nav-mode-radio-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+
+.nav-mode-radio-card {
+    position: relative;
+    background: #FFFFFF;
+    border: 1.5px solid #E5E7EB;
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    cursor: pointer;
+    text-align: left;
+    font-family: var(--font-family);
+    box-sizing: border-box;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.nav-mode-radio-card:hover {
+    border-color: #91CAFF;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.nav-mode-radio-card:focus-visible {
+    outline: none;
+    border-color: #1677FF;
+    box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.16);
+}
+
+.nav-mode-radio-card.is-selected {
+    border-color: #1677FF;
+    background: #FAFCFF;
+    box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.10);
+}
+
+/* 纯 CSS 布局缩略示意图画布 */
+.mode-wireframe {
+    height: 116px;
+    border-radius: 8px;
+    border: 1px solid #E5E7EB;
+    background: #F3F5F8;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.nav-mode-radio-card.is-selected .mode-wireframe {
+    border-color: #BAE0FF;
+    background: #EEF4FB;
+}
+
+/* 缩略图 A：顶部全局导航栏模式 */
+.wf-topbar {
+    height: 24px;
+    background: #FFFFFF;
+    border-bottom: 1px solid #E2E8F0;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.wf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.wf-brand-box {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: #1E293B;
+}
+
+.wf-brand-line {
+    width: 26px;
+    height: 5px;
+    border-radius: 3px;
+    background: #CBD5E1;
+}
+
+.wf-nav-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.wf-nav-pill {
+    width: 18px;
+    height: 6px;
+    border-radius: 3px;
+    background: #E2E8F0;
+}
+
+.wf-nav-pill--active {
+    background: #1677FF;
+    width: 22px;
+}
+
+.wf-nav-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.wf-gear-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 3px;
+    border: 1px solid #91CAFF;
+    background: #E6F4FF;
+}
+
+.wf-logout-pill {
+    width: 14px;
+    height: 8px;
+    border-radius: 3px;
+    background: #E2E8F0;
+}
+
+.wf-navbar-canvas {
+    flex: 1;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.wf-main-surface {
+    flex: 1;
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: 5px;
+}
+
+.wf-sub-row {
+    height: 22px;
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 7px;
+}
+
+.wf-sub-card {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: 5px;
+}
+
+/* 缩略图 B：Dashboard 卡片模式 */
+.wf-dashboard-canvas {
+    flex: 1;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wf-classic-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1px;
+}
+
+.wf-classic-title {
+    width: 34px;
+    height: 7px;
+    border-radius: 3px;
+    background: #334155;
+}
+
+.wf-kpi-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+    height: 18px;
+}
+
+.wf-kpi-tile {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: 4px;
+}
+
+.wf-inst-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    flex: 1;
+}
+
+.wf-inst-tile {
+    background: #FFFFFF;
+    border: 1px solid #DCE3EC;
+    border-radius: 5px;
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.wf-inst-tag-strip {
+    display: flex;
+    gap: 3px;
+}
+
+.wf-mini-tag-green {
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    background: #73D13D;
+}
+
+.wf-mini-tag-blue {
+    width: 18px;
+    height: 4px;
+    border-radius: 2px;
+    background: #69B1FF;
+}
+
+.wf-inst-lines {
+    width: 70%;
+    height: 4px;
+    border-radius: 2px;
+    background: #E2E8F0;
+}
+
+.wf-feat-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+    height: 16px;
+}
+
+.wf-feat-tile {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: 4px;
+}
+
+/* 卡片底部标题、勾选标记与一句话说明 */
+.mode-card-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.mode-card-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.mode-card-title-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.mode-card-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #111827;
+    line-height: 1.35;
+}
+
+.nav-mode-radio-card.is-selected .mode-card-title {
+    color: #0958D9;
+}
+
+.mode-default-tag {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #F5F5F5;
+    border: 1px solid #D9D9D9;
+    color: #595959;
+}
+
+.mode-check-indicator {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid #D1D5DB;
+    background: #FFFFFF;
+    color: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.16s ease;
+}
+
+.nav-mode-radio-card.is-selected .mode-check-indicator {
+    background: #1677FF;
+    border-color: #1677FF;
+    color: #FFFFFF;
+}
+
+.mode-card-desc {
+    margin: 0;
+    font-size: 12.5px;
+    color: #6B7280;
+    line-height: 1.55;
+}
+
+.setting-group-divider {
+    height: 1px;
+    background-color: #F0F0F0;
+    border: none;
+    margin: 2px 0;
+}
+
+/* --- 界面语言选择卡片 --- */
+.lang-radio-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.lang-radio-card {
+    background: #FFFFFF;
+    border: 1.5px solid #E5E7EB;
+    border-radius: 10px;
+    padding: 15px 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    cursor: pointer;
+    text-align: left;
+    font-family: var(--font-family);
+    box-sizing: border-box;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.lang-radio-card:hover {
+    border-color: #91CAFF;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.lang-radio-card:focus-visible {
+    outline: none;
+    border-color: #1677FF;
+    box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.16);
+}
+
+.lang-radio-card.is-selected {
+    border-color: #1677FF;
+    background: #FAFCFF;
+    box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.10);
+}
+
+.lang-glyph-box {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    background: #F4F6F9;
+    border: 1px solid #E5E7EB;
+    color: #334155;
+    font-size: 13.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.18s ease;
+}
+
+.lang-radio-card.is-selected .lang-glyph-box {
+    background: #E6F4FF;
+    border-color: #91CAFF;
+    color: #0958D9;
+}
+
+.lang-card-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.lang-radio-card.is-selected .mode-card-title {
+    color: #0958D9;
+}
+
+.lang-radio-card.is-selected .mode-check-indicator {
+    background: #1677FF;
+    border-color: #1677FF;
+    color: #FFFFFF;
+}
+
+/* --- 响应式适配 --- */
+@media (max-width: 768px) {
+    .settings-workspace {
+        grid-template-columns: 1fr;
+        gap: 14px;
+    }
+
+    .settings-sidebar {
+        padding: 8px;
+    }
+
+    .settings-sidebar-caption {
+        display: none;
+    }
+
+    .settings-tab-list {
+        flex-direction: row;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 6px;
+    }
+
+    .settings-tab-list::-webkit-scrollbar {
+        display: none;
+    }
+
+    .settings-tab-btn {
+        width: auto;
+        flex-shrink: 0;
+    }
+
+    .settings-content-card {
+        padding: 20px;
+    }
+}
+
+@media (max-width: 680px) {
+    .nav-mode-radio-grid,
+    .lang-radio-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .settings-header-divider {
+        display: none;
+    }
+}

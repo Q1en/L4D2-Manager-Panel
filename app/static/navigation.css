@@ -1,0 +1,420 @@
+/* app/static/navigation.css
+ * 双导航模式支持：
+ * 1. dashboard (默认): Dashboard 卡片模式 — 关闭顶部全局导航栏，使用原版 page-header 样式
+ * 2. navbar: 顶部全局导航栏模式 — 开启顶部全局导航栏，隐藏冗余 page-header
+ */
+
+/* --- 顶部全局导航栏 --- */
+.global-navbar {
+    position: sticky;
+    top: 0;
+    z-index: 200;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border-default, #E5E7EB);
+}
+
+.navbar-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 var(--space-5, 24px);
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4, 16px);
+}
+
+.navbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--text-primary, #1E1E1E);
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.01em;
+    flex-shrink: 0;
+}
+
+.brand-logo-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #1E1E1E 0%, #374151 100%);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.navbar-links {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1, 4px);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.navbar-links::-webkit-scrollbar {
+    display: none;
+}
+
+.nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: var(--border-radius-md, 8px);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary, #6B7280);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: all 0.18s ease;
+}
+
+.nav-link:hover {
+    color: var(--text-primary, #1E1E1E);
+    background-color: var(--bg-secondary, #F8F9FA);
+}
+
+.nav-link.active {
+    color: var(--brand-accent, #007AFF);
+    background-color: var(--tag-bg-blue, #EBF5FF);
+    font-weight: 600;
+}
+
+.navbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.instance-switcher {
+    appearance: none;
+    background-color: var(--bg-secondary, #F8F9FA);
+    border: 1px solid var(--border-default, #E5E7EB);
+    border-radius: var(--border-radius-md, 8px);
+    padding: 7px 30px 7px 12px;
+    font-family: var(--font-family, inherit);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary, #1E1E1E);
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+    box-shadow: 0 0 0 0 rgba(0, 122, 255, 0);
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.instance-switcher:hover {
+    border-color: #D1D5DB;
+    background-color: #F3F4F6;
+}
+
+.instance-switcher:focus {
+    outline: none;
+    border-color: var(--brand-accent, #007AFF);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+}
+
+.nav-logout-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: var(--border-radius-md, 8px);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary, #6B7280);
+    border: 1px solid var(--border-default, #E5E7EB);
+    background: var(--bg-primary, #FFFFFF);
+    text-decoration: none;
+    transition: all 0.18s ease;
+}
+
+.nav-logout-btn:hover {
+    color: var(--status-danger, #DC3545);
+    border-color: rgba(220, 53, 69, 0.4);
+    background: #FFF5F5;
+}
+
+/* --- 原版页头样式 (Dashboard 卡片模式) --- */
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3, 12px);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-6, 32px);
+}
+
+.page-header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.4;
+    margin: 0;
+    color: var(--text-primary, #1E1E1E);
+}
+
+.page-header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3, 12px);
+    flex-wrap: wrap;
+}
+
+/* 为独立加载 console.css 的控制台页面补充原版胶囊按钮与实例选择器样式 */
+.console-body .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2, 8px);
+    font-family: var(--font-family);
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: none;
+    border: 1px solid transparent;
+    border-radius: var(--border-radius-full, 32px);
+    padding: var(--space-3, 12px) var(--space-5, 24px);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.console-body .btn-secondary {
+    background-color: var(--bg-primary, #FFFFFF);
+    color: var(--text-primary, #1E1E1E);
+    border-color: var(--border-default, #E5E7EB);
+}
+
+.console-body .btn-secondary:hover {
+    background-color: var(--bg-secondary, #F8F9FA);
+}
+
+/* Dashboard 卡片导航模式下，统一页头 .btn-secondary 与 .btn-logout-subtle 的高度、内边距与字号 */
+.page-header .btn.btn-secondary,
+.console-body .page-header .btn.btn-secondary {
+    background-color: #FFFFFF;
+    color: #4B5563;
+    border: 1px solid var(--border-default, #E5E7EB);
+    padding: 11px 18px;
+    font-size: 14.5px;
+    line-height: 1.25;
+    box-sizing: border-box;
+}
+
+.page-header .btn.btn-secondary:hover,
+.console-body .page-header .btn.btn-secondary:hover {
+    background-color: var(--bg-secondary, #F8F9FA);
+    border-color: #D1D5DB;
+    color: var(--text-primary, #1E1E1E);
+}
+
+.page-header .btn.btn-secondary:active,
+.console-body .page-header .btn.btn-secondary:active {
+    background-color: #F0F2F5;
+    border-color: #CBD5E1;
+}
+
+.instance-switcher-header {
+    background-color: var(--bg-primary, #FFFFFF);
+    border-radius: var(--border-radius-full, 32px);
+    padding: 11px 36px 11px 18px;
+    font-size: 14.5px;
+    background-position: right 14px center;
+}
+
+.instance-switcher-header:hover {
+    background-color: var(--bg-secondary, #F8F9FA);
+}
+
+/* --- 顶部轻量级「设置」齿轮图标按钮 --- */
+.nav-settings-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #595959;
+    background-color: var(--bg-primary, #FFFFFF);
+    border: 1px solid var(--border-default, #E5E7EB);
+    text-decoration: none;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, transform 0.12s ease;
+}
+
+.nav-settings-btn:hover,
+.nav-settings-btn:focus-visible {
+    color: #1677FF;
+    border-color: #91CAFF;
+    background-color: #F0F7FF;
+    outline: none;
+}
+
+.nav-settings-btn:active {
+    transform: scale(0.95);
+}
+
+/* 处于设置页时的高亮激活态 */
+.nav-settings-btn.is-active {
+    color: #0958D9;
+    border-color: #91CAFF;
+    background-color: #E6F4FF;
+    box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.10);
+}
+
+/* 原版页头内尺寸适配 */
+.nav-settings-btn--header {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+}
+
+/* 顶部全局导航栏内紧凑尺寸适配 */
+.nav-settings-btn--navbar {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--border-radius-md, 8px);
+}
+
+/* 向下弹出的暗色 Tooltip（避免被吸顶栏顶部边缘裁切） */
+.nav-settings-btn[data-nav-tooltip]::after {
+    content: attr(data-nav-tooltip);
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%) translateY(-4px);
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: rgba(17, 24, 39, 0.92);
+    color: #FFFFFF;
+    font-family: var(--font-family, inherit);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+    z-index: 650;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+}
+
+.nav-settings-btn[data-nav-tooltip]::before {
+    content: '';
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 50%;
+    transform: translateX(-50%) translateY(-4px);
+    border: 5px solid transparent;
+    border-bottom-color: rgba(17, 24, 39, 0.92);
+    border-top: 0;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+    z-index: 650;
+}
+
+.nav-settings-btn[data-nav-tooltip]:hover::after,
+.nav-settings-btn[data-nav-tooltip]:hover::before,
+.nav-settings-btn[data-nav-tooltip]:focus-visible::after,
+.nav-settings-btn[data-nav-tooltip]:focus-visible::before {
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* --- 模式切换显隐与容器间距规则 --- */
+
+/* 选项 1（默认）：Dashboard 卡片模式 —— 关闭顶部全局导航栏，启用原版 page-header */
+html:not([data-nav-mode="navbar"]) .global-navbar {
+    display: none !important;
+}
+
+html:not([data-nav-mode="navbar"]) body.console-body {
+    padding: var(--space-6, 32px);
+    align-items: center;
+}
+
+html:not([data-nav-mode="navbar"]) body.console-body .console-main {
+    padding: 0;
+    width: 100%;
+    max-width: 1280px;
+}
+
+html:not([data-nav-mode="navbar"]) body.console-body .console-breadcrumb {
+    display: none;
+}
+
+html:not([data-nav-mode="navbar"]) .toast-stack {
+    top: 24px;
+}
+
+/* 选项 2：顶部全局导航栏模式 —— 显示顶部全局导航栏，隐藏原版 page-header */
+html[data-nav-mode="navbar"] .global-navbar {
+    display: block;
+}
+
+html[data-nav-mode="navbar"] .page-header {
+    display: none !important;
+}
+
+html[data-nav-mode="navbar"] body {
+    padding: 0;
+    align-items: stretch;
+}
+
+html[data-nav-mode="navbar"] .main-container {
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: var(--space-5, 24px);
+    box-sizing: border-box;
+}
+
+/* 顶部全局导航栏模式下隐藏仪表盘底部的重复「功能与管理」导航矩阵 */
+html[data-nav-mode="navbar"] .dashboard-feature-section {
+    display: none !important;
+}
+
+/* --- 响应式适配 --- */
+@media (max-width: 720px) {
+    html:not([data-nav-mode="navbar"]) body.console-body {
+        padding: var(--space-4, 16px);
+    }
+
+    html[data-nav-mode="navbar"] .main-container {
+        padding: var(--space-4, 16px);
+    }
+
+    .navbar-inner {
+        height: auto;
+        padding: 10px var(--space-4, 16px);
+        flex-wrap: wrap;
+    }
+
+    .navbar-links {
+        order: 3;
+        width: 100%;
+        padding-top: 6px;
+        border-top: 1px solid #F1F5F9;
+    }
+
+    .nav-mode-prefix {
+        display: none;
+    }
+
+    .nav-mode-menu {
+        width: min(290px, calc(100vw - 32px));
+    }
+}

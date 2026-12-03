@@ -9,17 +9,23 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% include '_head_nav.html' %}
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 </head>
 <body>
 
+    {% with active_page='logs' %}{% include '_global_navbar.html' %}{% endwith %}
+
     <div class="main-container">
         <header class="page-header">
-            <h1>操作日志</h1>
-            <a href="/" class="btn btn-secondary">
-                <i data-feather="arrow-left" style="width:18px; height:18px;"></i>
-                <span>返回仪表盘</span>
-            </a>
+            <h1 data-i18n="page.logs">操作日志</h1>
+            <div class="page-header-actions">
+                {% with active_page='logs', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
+                <a href="/" class="btn btn-secondary">
+                    <i data-feather="arrow-left" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.back_dashboard">返回仪表盘</span>
+                </a>
+            </div>
         </header>
 
         <div class="card">
@@ -41,18 +47,34 @@
             <div class="logs-controls">
                 <div>
                     <label for="actionFilter" class="form-label" style="margin-bottom: var(--space-1);">操作类型</label>
-                    <select id="actionFilter" class="form-input" style="width: 200px; padding-right: var(--space-5); border-radius: var(--border-radius-md);">
-                        <option value="">所有类型</option>
-                        <option value="login_attempt">登录尝试</option>
-                        <option value="logout">登出</option>
-                        <option value="api_call">API 调用</option>
-                        <option value="script_execution">脚本执行</option>
-                        <option value="clear_logs">清空日志</option>
-                    </select>
+                    <div id="actionFilter" class="l4d2-select" data-l4d2-select style="width: 200px;" aria-label="操作类型">
+                        <button type="button" class="l4d2-select-trigger" aria-haspopup="listbox" aria-expanded="false">
+                            <span class="l4d2-select-value">所有类型</span>
+                            <span class="l4d2-select-caret" aria-hidden="true"></span>
+                        </button>
+                        <div class="l4d2-select-options" hidden>
+                            <span data-value="" data-selected>所有类型</span>
+                            <span data-value="login_attempt">登录尝试</span>
+                            <span data-value="logout">登出</span>
+                            <span data-value="api_call">API 调用</span>
+                            <span data-value="script_execution">脚本执行</span>
+                            <span data-value="clear_logs">清空日志</span>
+                        </div>
+                    </div>
                 </div>
                  <div>
                     <label for="limitInput" class="form-label" style="margin-bottom: var(--space-1);">显示条数</label>
-                    <input type="number" id="limitInput" class="form-input" value="100" min="10" max="1000" step="10" style="width: 120px; border-radius: var(--border-radius-md);">
+                    <div class="l4d2-number-field" style="width: 120px;">
+                        <input type="number" id="limitInput" class="l4d2-number-input" value="100" min="10" max="1000" step="10" aria-label="显示条数">
+                        <div class="l4d2-number-steppers" aria-hidden="true">
+                            <button type="button" class="l4d2-number-step" data-step="up" tabindex="-1" title="增加">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                            </button>
+                            <button type="button" class="l4d2-number-step" data-step="down" tabindex="-1" title="减少">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
             
@@ -67,10 +89,39 @@ let currentLogs = [];
 
 document.addEventListener('DOMContentLoaded', () => {
     feather.replace();
+    if (window.L4D2Select) L4D2Select.initAll(document);
     loadLogs();
     
     document.getElementById('actionFilter').addEventListener('change', loadLogs);
-    document.getElementById('limitInput').addEventListener('change', loadLogs);
+    const limitInput = document.getElementById('limitInput');
+    function normalizeLimitValue() {
+        const min = Number(limitInput.min) || 10;
+        const max = Number(limitInput.max) || 1000;
+        let val = parseInt(limitInput.value, 10);
+        if (!Number.isFinite(val)) val = 100;
+        val = Math.min(max, Math.max(min, val));
+        limitInput.value = String(val);
+        return val;
+    }
+    limitInput.addEventListener('change', () => {
+        normalizeLimitValue();
+        loadLogs();
+    });
+    document.querySelectorAll('.l4d2-number-step').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const step = Number(limitInput.step) || 10;
+            const min = Number(limitInput.min) || 10;
+            const max = Number(limitInput.max) || 1000;
+            const current = normalizeLimitValue();
+            const delta = btn.dataset.step === 'up' ? step : -step;
+            const next = Math.min(max, Math.max(min, current + delta));
+            if (next !== current) {
+                limitInput.value = String(next);
+                limitInput.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            limitInput.focus();
+        });
+    });
 });
 
 async function loadLogs() {

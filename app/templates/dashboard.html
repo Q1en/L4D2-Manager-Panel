@@ -9,72 +9,114 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% include '_head_nav.html' %}
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 </head>
 <body>
 
+    {% with active_page='dashboard' %}{% include '_global_navbar.html' %}{% endwith %}
+
     <div class="main-container">
+        <!-- 顶部页头（Dashboard 卡片模式下显示） -->
         <header class="page-header">
-            <h1>仪表盘</h1>
-            <a href="/logout" class="btn btn-danger">
-                <i data-feather="log-out" style="width:18px; height:18px;"></i>
-                <span>退出登录</span>
-            </a>
+            <h1 data-i18n="page.dashboard">仪表盘</h1>
+            <div class="page-header-actions">
+                {% with active_page='dashboard', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
+                <a href="/logout" class="btn btn-logout-subtle">
+                    <i data-feather="log-out" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.logout">退出登录</span>
+                </a>
+            </div>
         </header>
 
-        <div class="grid-container">
-            <div class="card">
-                <div class="card-header">
-                    <h2>系统状态 & 核心操作</h2>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); margin-bottom: var(--space-5);">
-                    <div style="text-align: center; background: var(--bg-secondary); padding: var(--space-4); border-radius: var(--border-radius-md);">
-                        <span id="serverStatus" style="font-size: 1.5rem; font-weight: 600; display: block;">未知</span>
-                        <small>服务器文件</small>
+        <!-- 三层解耦纵向主布局 -->
+        <div class="dashboard-stack">
+
+            <!-- 第一层：全局状态概览条（紧凑单行 4 列 KPI） -->
+            <section class="kpi-strip" aria-label="全局状态概览">
+                <div class="kpi-card">
+                    <div class="kpi-card-main">
+                        <span class="kpi-label" data-i18n="dash.kpi.files">服务器文件</span>
+                        <span id="serverStatus" class="kpi-value" data-i18n="dash.status.unknown">未知</span>
                     </div>
-                    <div style="text-align: center; background: var(--bg-secondary); padding: var(--space-4); border-radius: var(--border-radius-md);">
-                        <span id="smStatus" style="font-size: 1.5rem; font-weight: 600; display: block;">未知</span>
-                        <small>SourceMod</small>
-                    </div>
-                     <div style="text-align: center; background: var(--bg-secondary); padding: var(--space-4); border-radius: var(--border-radius-md);">
-                        <span id="instanceCount" style="font-size: 1.5rem; font-weight: 600; display: block;">0</span>
-                        <small>运行中实例</small>
-                    </div>
-                    <div style="text-align: center; background: var(--bg-secondary); padding: var(--space-4); border-radius: var(--border-radius-md);">
-                        <span id="pluginCount" style="font-size: 1.5rem; font-weight: 600; display: block;">0</span>
-                        <small>已安装插件</small>
-                    </div>
-                </div>
-                <div style="display: flex; flex-direction: column; gap: var(--space-3);">
-                    <a href="/files" class="btn btn-primary">
-                        <i data-feather="folder" style="width:18px;"></i>
-                        <span>服务器文件管理</span>
-                    </a>
-                </div>
+                    <span class="kpi-icon-box" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+                            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+                            <line x1="6" y1="6" x2="6.01" y2="6"></line>
+                            <line x1="6" y1="18" x2="6.01" y2="18"></line>
+                        </svg>
+                    </span>
                 </div>
 
-            <div class="card">
-                <div class="card-header">
-                    <h2>服务器实例</h2>
+                <div class="kpi-card">
+                    <div class="kpi-card-main">
+                        <span class="kpi-label" data-i18n="dash.kpi.sm">SourceMod</span>
+                        <span id="smStatus" class="kpi-value" data-i18n="dash.status.unknown">未知</span>
+                    </div>
+                    <span class="kpi-icon-box" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                            <polyline points="2 17 12 22 22 17"></polyline>
+                            <polyline points="2 12 12 17 22 12"></polyline>
+                        </svg>
+                    </span>
                 </div>
-                <ul id="instanceList" class="item-list">
-                    <li>加载中...</li>
-                </ul>
-            </div>
 
-            <div class="card">
-                <div class="card-header">
-                    <h2>插件管理 & 日志</h2>
+                <div class="kpi-card">
+                    <div class="kpi-card-main">
+                        <span class="kpi-label" data-i18n="dash.kpi.instances">运行中实例</span>
+                        <span id="instanceCount" class="kpi-value">0</span>
+                    </div>
+                    <span class="kpi-icon-box" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="4 17 10 11 4 5"></polyline>
+                            <line x1="12" y1="19" x2="20" y2="19"></line>
+                        </svg>
+                    </span>
                 </div>
-                <p>管理服务器插件，或查看面板的所有操作记录。</p>
-                <div style="margin-top: auto; display: flex; gap: var(--space-3);">
-                    <a href="/plugins" class="btn btn-secondary" style="flex: 1;">前往插件管理</a>
-                    <a href="/logs" class="btn btn-secondary" style="flex: 1;">查看操作日志</a>
+
+                <div class="kpi-card">
+                    <div class="kpi-card-main">
+                        <span class="kpi-label" data-i18n="dash.kpi.plugins">已安装插件</span>
+                        <span id="pluginCount" class="kpi-value">0</span>
+                    </div>
+                    <span class="kpi-icon-box" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line>
+                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                            <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                        </svg>
+                    </span>
                 </div>
-            </div>
+            </section>
+
+            <!-- 第二层：核心工作区（服务器实例 — 独立整行多列响应式网格） -->
+            <section class="dashboard-section instance-hub-card" aria-label="服务器实例">
+                <div class="section-header">
+                    <h2 class="section-title" data-i18n="dash.section.instances">服务器实例</h2>
+                    <span id="instanceSummaryBadge" class="inst-summary-pill">
+                        <span class="inst-pulse-dot"></span>
+                        <span data-i18n="dash.loading">加载中...</span>
+                    </span>
+                </div>
+                <div id="instanceList" class="inst-console-list">
+                    <div class="inst-empty-state" data-i18n="dash.loading_instances">正在加载实例状态...</div>
+                </div>
+            </section>
+
+            <!-- 第三层：可扩展功能导航矩阵（仅在 Dashboard 卡片模式下展示，顶部导航模式下自动隐藏） -->
+            <section class="dashboard-section dashboard-feature-section" aria-label="功能与管理">
+                <div class="section-header">
+                    <h2 class="section-title" data-i18n="dash.section.features">功能与管理</h2>
+                </div>
+                <div id="featureNavGrid" class="feature-nav-grid"></div>
+            </section>
+
         </div>
     </div>
-    
+
     <div id="logModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
@@ -86,79 +128,776 @@
     </div>
 
 <script>
-// --- JavaScript 逻辑 ---
 document.addEventListener('DOMContentLoaded', () => {
-    // 激活 Feather 图标
-    feather.replace();
+    if (window.feather) feather.replace();
 
-    // DOM 元素获取
     const serverStatusEl = document.getElementById('serverStatus');
     const smStatusEl = document.getElementById('smStatus');
     const instanceListEl = document.getElementById('instanceList');
     const instanceCountEl = document.getElementById('instanceCount');
+    const instanceSummaryBadgeEl = document.getElementById('instanceSummaryBadge');
     const pluginCountEl = document.getElementById('pluginCount');
+    const featureNavGridEl = document.getElementById('featureNavGrid');
+    const instancesByKey = new Map();
+    let availableCampaigns = [];
+    const t = (key, params) => (window.L4D2I18n ? window.L4D2I18n.t(key, params) : key);
 
-    // --- 数据获取与渲染 ---
+    // 全局动态状态快照（供第三层功能导航卡片动态计算描述与角标）
+    const dashboardState = {
+        serverDeployed: null,
+        smInstalled: null,
+        runningInstances: 0,
+        totalInstances: 0,
+        installedPlugins: null,
+        availablePlugins: 0
+    };
+
+    /**
+     * 第三层「功能与管理」可扩展导航卡片配置数组
+     * 后续扩展新模块（如创意工坊管理、定时备份、系统设置等）只需直接追加配置对象：
+     * - id: string                     唯一标识
+     * - title: string                  卡片标题
+     * - description: string | fn(state) 一行动态状态摘要
+     * - icon: string                   Feather 图标名（如 'folder'）或内联 '<svg...>' 字符串
+     * - route?: string                 点击跳转路由（如 '/files'）
+     * - action?: fn(state)             无跳转路由时的自定义点击回调
+     * - badge?: object | fn(state)     可选角标 { text, type: 'danger'|'warning'|'info'|'success'|'neutral', dot?: boolean }
+     */
+    const FEATURE_NAV_ITEMS = [
+        {
+            id: 'files',
+            title: () => t('dash.feat.files.title'),
+            description: (state) => state.serverDeployed === false
+                ? t('dash.feat.files.desc_undeployed')
+                : t('dash.feat.files.desc'),
+            icon: 'folder',
+            route: '/files',
+            badge: (state) => state.serverDeployed === false
+                ? { text: t('dash.feat.files.badge_undeployed'), type: 'danger', dot: true }
+                : null
+        },
+        {
+            id: 'plugins',
+            title: () => t('dash.feat.plugins.title'),
+            description: (state) => state.smInstalled === false
+                ? t('dash.feat.plugins.desc_nosm')
+                : (state.installedPlugins !== null ? t('dash.feat.plugins.desc_count', { count: state.installedPlugins }) : t('dash.feat.plugins.desc_default')),
+            icon: 'package',
+            route: '/plugins',
+            badge: (state) => state.smInstalled === false
+                ? { text: t('dash.feat.plugins.badge_nosm'), type: 'warning', dot: true }
+                : (state.availablePlugins > 0 ? { text: t('dash.feat.plugins.badge_avail', { count: state.availablePlugins }), type: 'info' } : null)
+        },
+        {
+            id: 'logs',
+            title: () => t('dash.feat.logs.title'),
+            description: () => t('dash.feat.logs.desc'),
+            icon: 'activity',
+            route: '/logs',
+            badge: null
+        },
+        {
+            id: 'settings',
+            title: () => t('dash.feat.settings.title'),
+            description: () => {
+                const mode = window.L4D2NavMode ? window.L4D2NavMode.getMode() : 'dashboard';
+                return mode === 'navbar'
+                    ? t('dash.feat.settings.desc_navbar')
+                    : t('dash.feat.settings.desc_dashboard');
+            },
+            icon: 'settings',
+            route: '/settings',
+            badge: null
+        }
+    ];
+
+    const FALLBACK_ICONS = {
+        folder: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>',
+        package: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
+        activity: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>',
+        settings: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>',
+        default: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>'
+    };
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function resolveFeatureIconSvg(icon) {
+        if (!icon) return FALLBACK_ICONS.default;
+        const trimmed = String(icon).trim();
+        if (trimmed.startsWith('<svg')) return trimmed;
+        if (window.feather && window.feather.icons && window.feather.icons[trimmed]) {
+            return window.feather.icons[trimmed].toSvg({ width: 18, height: 18 });
+        }
+        return FALLBACK_ICONS[trimmed] || FALLBACK_ICONS.default;
+    }
+
+    function renderFeatureNavGrid() {
+        featureNavGridEl.innerHTML = '';
+
+        FEATURE_NAV_ITEMS.forEach(item => {
+            const titleText = typeof item.title === 'function'
+                ? item.title(dashboardState)
+                : (item.title || '');
+            const descText = typeof item.description === 'function'
+                ? item.description(dashboardState)
+                : (item.description || '');
+            const badgeObj = typeof item.badge === 'function'
+                ? item.badge(dashboardState)
+                : item.badge;
+
+            const badgeHtml = badgeObj && badgeObj.text
+                ? `<span class="feature-badge feature-badge--${escapeHtml(badgeObj.type || 'neutral')}">
+                       ${badgeObj.dot ? '<span class="feature-badge-dot"></span>' : ''}
+                       <span>${escapeHtml(badgeObj.text)}</span>
+                   </span>`
+                : '';
+
+            const el = document.createElement(item.route ? 'a' : 'div');
+            el.className = 'feature-nav-card';
+            el.dataset.featureId = item.id;
+            if (item.route) {
+                el.href = item.route;
+            } else {
+                el.setAttribute('role', 'button');
+                el.setAttribute('tabindex', '0');
+            }
+
+            el.innerHTML = `
+                <div class="feature-card-left">
+                    <span class="feature-icon-wrap" aria-hidden="true">
+                        ${resolveFeatureIconSvg(item.icon)}
+                    </span>
+                    <div class="feature-card-content">
+                        <div class="feature-title-row">
+                            <h3 class="feature-title" title="${escapeHtml(titleText)}">${escapeHtml(titleText)}</h3>
+                            ${badgeHtml}
+                        </div>
+                        <p class="feature-desc" title="${escapeHtml(descText)}">${escapeHtml(descText)}</p>
+                    </div>
+                </div>
+                <span class="feature-arrow" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                </span>
+            `;
+
+            if (!item.route && typeof item.action === 'function') {
+                el.addEventListener('click', () => item.action(dashboardState));
+                el.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        item.action(dashboardState);
+                    }
+                });
+            }
+
+            featureNavGridEl.appendChild(el);
+        });
+    }
+
+    function showToast(title, icon = 'success') {
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon,
+            title,
+            showConfirmButton: false,
+            timer: 2000,
+            timerProgressBar: true
+        });
+    }
+
     async function fetchData(url) {
         const response = await fetch(url);
         if (!response.ok) {
             const errorText = await response.text();
             throw new Error(`HTTP error! status: ${response.status}, message: ${errorText}`);
         }
-        return response.json(); // 直接解析JSON
+        return response.json();
     }
 
     function updateStatus() {
         fetchData('/api/status').then(data => {
-            updateStatusLabel(serverStatusEl, data.serverDeployed, '已部署', '未部署');
-            updateStatusLabel(smStatusEl, data.smInstalled, '已安装', '未安装');
-        }).catch(err => console.error("无法获取状态:", err));
+            dashboardState.serverDeployed = Boolean(data.serverDeployed);
+            dashboardState.smInstalled = Boolean(data.smInstalled);
+            updateStatusLabel(serverStatusEl, data.serverDeployed, t('dash.status.deployed'), t('dash.status.not_deployed'));
+            updateStatusLabel(smStatusEl, data.smInstalled, t('dash.status.installed'), t('dash.status.not_installed'));
+            renderFeatureNavGrid();
+        }).catch(err => console.error('无法获取状态:', err));
     }
 
-    function updateInstances() {
-        fetchData('/api/instances').then(data => {
-            instanceListEl.innerHTML = '';
-            if (Object.keys(data).length === 0) {
-                 instanceListEl.innerHTML = '<li>没有预定义的服务器实例。</li>';
-                 instanceCountEl.textContent = '0';
-                 return;
+    function normalizeInstancesPayload(data) {
+        if (data && Array.isArray(data.instances)) {
+            return data.instances;
+        }
+        if (data && typeof data === 'object') {
+            return Object.entries(data).map(([key, info]) => ({
+                key,
+                name: info.hostname ? String(info.hostname).replace('[CN] My ', '') : key,
+                type_badge: 'Source Dedicated',
+                status: info.running ? 'running' : 'stopped',
+                port: info.port || '27015',
+                map: info.map || 'c1m1_hotel',
+                players_online: 0,
+                maxplayers: info.maxplayers || '8'
+            }));
+        }
+        return [];
+    }
+
+    function renderInstanceSummary(runningCount, totalCount) {
+        dashboardState.runningInstances = runningCount;
+        dashboardState.totalInstances = totalCount;
+        instanceCountEl.textContent = String(runningCount);
+        instanceSummaryBadgeEl.classList.toggle('has-running', runningCount > 0);
+        instanceSummaryBadgeEl.innerHTML = `
+            <span class="inst-pulse-dot"></span>
+            <span>${escapeHtml(t('dash.summary_running', { running: runningCount, total: totalCount }))}</span>
+        `;
+    }
+
+    function stripChapterNumberPrefix(rawTitle, indexNum) {
+        const s = String(rawTitle ?? '').trim();
+        const re = new RegExp(`^0?${Number(indexNum)}\\s*[:：.\\-、]\\s*`);
+        return s.replace(re, '').trim() || s;
+    }
+
+    function resolveInstanceMapSummary(inst) {
+        const rawCode = String(inst?.map || '').trim();
+        if (!rawCode) {
+            return { displayLabel: '-', fullTitle: '-', known: false, builtin: true };
+        }
+        const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+        let info = inst?.map_info && inst.map_info.known ? inst.map_info : null;
+
+        if (!info && Array.isArray(availableCampaigns) && availableCampaigns.length) {
+            const low = rawCode.toLowerCase();
+            for (const camp of availableCampaigns) {
+                const pool = camp.all_chapters || camp.chapters || [];
+                const hit = pool.find(ch => String(ch.code || '').toLowerCase() === low);
+                if (hit) {
+                    info = {
+                        code: hit.code,
+                        campaign_zh: camp.title_zh,
+                        campaign_en: camp.title_en,
+                        chapter_zh: hit.title_zh,
+                        chapter_en: hit.title_en,
+                        chapter_index: hit.index,
+                        builtin: Boolean(camp.builtin),
+                        known: true
+                    };
+                    break;
+                }
             }
-            
+        }
+
+        if (!info || !info.known) {
+            return {
+                displayLabel: rawCode,
+                fullTitle: rawCode,
+                known: false,
+                builtin: false
+            };
+        }
+
+        const campTitle = lang === 'en'
+            ? (info.campaign_en || info.campaign_zh)
+            : (info.campaign_zh || info.campaign_en);
+        const rawChap = lang === 'en'
+            ? (info.chapter_en || info.chapter_zh)
+            : (info.chapter_zh || info.chapter_en);
+        const cleanChap = info.chapter_index
+            ? `${info.chapter_index}. ${stripChapterNumberPrefix(rawChap, info.chapter_index)}`
+            : rawChap;
+        const typePrefix = !info.builtin ? `[${t('con.modal.maps.badge_third_party')}] ` : '';
+
+        return {
+            displayLabel: `${typePrefix}${campTitle} · ${cleanChap}`,
+            fullTitle: `${campTitle} · ${cleanChap} (${rawCode})`,
+            known: true,
+            builtin: Boolean(info.builtin)
+        };
+    }
+
+    async function updateInstances() {
+        try {
+            let rawData;
+            try {
+                rawData = await fetchData('/api/console/instances');
+            } catch (_) {
+                rawData = await fetchData('/api/instances');
+            }
+
+            if (rawData && Array.isArray(rawData.campaigns) && rawData.campaigns.length) {
+                availableCampaigns = rawData.campaigns;
+            }
+            const instances = normalizeInstancesPayload(rawData);
+            instancesByKey.clear();
+            instanceListEl.innerHTML = '';
+
+            if (!instances.length) {
+                renderInstanceSummary(0, 0);
+                instanceListEl.innerHTML = '<div class="inst-empty-state">没有预定义的服务器实例。</div>';
+                return;
+            }
+
             let runningCount = 0;
-            for (const name in data) {
-                const inst = data[name];
-                if (inst.running) runningCount++;
-                const item = document.createElement('li');
-                item.className = 'list-item';
-                item.innerHTML = `
-                    <div class="item-content">
-                        <div class="status-dot ${inst.running ? 'running' : 'stopped'}"></div>
-                        <div>
-                            <h3 style="margin: 0;">${name}</h3>
-                            <small>端口: ${inst.port} | 地图: ${inst.map}</small>
+            instances.forEach(inst => {
+                instancesByKey.set(inst.key, inst);
+                const isRunning = inst.status === 'running';
+                if (isRunning) runningCount++;
+
+                const consoleUrl = `/console?instance=${encodeURIComponent(inst.key)}`;
+                const mapSummary = resolveInstanceMapSummary(inst);
+                const card = document.createElement('article');
+                card.className = `inst-console-card ${isRunning ? 'is-running' : 'is-stopped'}`;
+                card.setAttribute('role', 'link');
+                card.setAttribute('tabindex', '0');
+                card.setAttribute('aria-label', `进入 ${inst.name} 实例管理控制台`);
+
+                const statusTagHtml = isRunning
+                    ? `<span class="inst-tag inst-tag--running">
+                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                               <circle cx="12" cy="12" r="10"></circle>
+                               <polyline points="8.5 12.5 11 15 16 9.5"></polyline>
+                           </svg>
+                           <span>${escapeHtml(t('con.status.running'))}</span>
+                       </span>`
+                    : `<span class="inst-tag inst-tag--stopped">
+                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                               <circle cx="12" cy="12" r="10"></circle>
+                               <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"></rect>
+                           </svg>
+                           <span>${escapeHtml(t('con.status.stopped'))}</span>
+                       </span>`;
+
+                const togglePowerIconHtml = isRunning
+                    ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                           <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                           <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                       </svg>`
+                    : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                           <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                       </svg>`;
+
+                card.innerHTML = `
+                    <div class="inst-card-header-block">
+                        <h3 class="inst-card-title" title="${escapeHtml(inst.name)}">${escapeHtml(inst.name)}</h3>
+                        <div class="inst-tag-row">
+                            ${statusTagHtml}
+                            <span class="inst-tag inst-tag--type">${escapeHtml(inst.type_badge || 'Source Coop')}</span>
+                            <span class="inst-tag-divider" aria-hidden="true"></span>
+                            <span class="inst-tag inst-tag--key">${escapeHtml(inst.key)}</span>
                         </div>
                     </div>
-                    <div class="item-actions">
-                        ${!inst.running 
-                            ? `<button class="btn btn-secondary" onclick="handleAction('start_instance', '${name}')">启动</button>` 
-                            : `<button class="btn btn-danger" onclick="handleAction('stop_instance', '${name}')">停止</button>`
-                        }
+
+                    <div class="inst-meta-kv">
+                        <span class="inst-kv-label">${escapeHtml(t('dash.kv.port'))}</span>
+                        <span class="inst-kv-value inst-kv-mono">${escapeHtml(inst.port)}</span>
+
+                        <span class="inst-kv-label">${escapeHtml(t('dash.kv.map'))}</span>
+                        <span class="inst-kv-value inst-kv-map${mapSummary.known ? '' : ' inst-kv-mono'}" title="${escapeHtml(mapSummary.fullTitle)}">${escapeHtml(mapSummary.displayLabel)}</span>
+
+                        <span class="inst-kv-label">${escapeHtml(t('dash.kv.players'))}</span>
+                        <span class="inst-kv-value inst-kv-mono">
+                            <svg class="inst-kv-players-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="12" cy="7" r="4"></circle>
+                            </svg>
+                            <span>${escapeHtml(inst.players_online ?? 0)} / ${escapeHtml(inst.maxplayers || 8)}</span>
+                        </span>
+                    </div>
+
+                    <div class="inst-action-bar">
+                        <div class="inst-action-group" aria-label="生命周期控制">
+                            <button
+                                type="button"
+                                class="inst-icon-btn"
+                                data-inst-power="${isRunning ? 'stop' : 'start'}"
+                                data-inst-key="${escapeHtml(inst.key)}"
+                                data-inst-name="${escapeHtml(inst.name)}"
+                                data-tooltip="${escapeHtml(isRunning ? t('dash.tip.stop') : t('dash.tip.start'))}"
+                                aria-label="${escapeHtml(isRunning ? t('dash.tip.stop') : t('dash.tip.start'))}"
+                            >${togglePowerIconHtml}</button>
+
+                            <button
+                                type="button"
+                                class="inst-icon-btn"
+                                data-inst-power="restart"
+                                data-inst-key="${escapeHtml(inst.key)}"
+                                data-inst-name="${escapeHtml(inst.name)}"
+                                data-tooltip="${escapeHtml(t('dash.tip.restart'))}"
+                                aria-label="${escapeHtml(t('dash.tip.restart'))}"
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="23 4 23 10 17 10"></polyline>
+                                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                                </svg>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="inst-icon-btn inst-icon-btn--danger"
+                                data-inst-power="terminate"
+                                data-inst-key="${escapeHtml(inst.key)}"
+                                data-inst-name="${escapeHtml(inst.name)}"
+                                data-tooltip="${escapeHtml(isRunning ? t('dash.tip.terminate') : t('dash.tip.not_running'))}"
+                                aria-label="${escapeHtml(t('dash.tip.terminate'))}"
+                                ${!isRunning ? 'disabled' : ''}
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <span class="inst-action-divider" aria-hidden="true"></span>
+
+                        <div class="inst-action-group" aria-label="管理与维护">
+                            <a
+                                class="inst-icon-btn"
+                                href="${consoleUrl}"
+                                data-tooltip="${escapeHtml(t('dash.tip.console'))}"
+                                aria-label="${escapeHtml(t('dash.tip.console'))}"
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="4 17 10 11 4 5"></polyline>
+                                    <line x1="12" y1="19" x2="20" y2="19"></line>
+                                </svg>
+                            </a>
+
+                            <button
+                                type="button"
+                                class="inst-icon-btn"
+                                data-inst-action="settings"
+                                data-inst-key="${escapeHtml(inst.key)}"
+                                data-tooltip="${escapeHtml(t('dash.tip.config'))}"
+                                aria-label="${escapeHtml(t('dash.tip.config'))}"
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="4" y1="21" x2="4" y2="14"></line>
+                                    <line x1="4" y1="10" x2="4" y2="3"></line>
+                                    <line x1="12" y1="21" x2="12" y2="12"></line>
+                                    <line x1="12" y1="8" x2="12" y2="3"></line>
+                                    <line x1="20" y1="21" x2="20" y2="16"></line>
+                                    <line x1="20" y1="12" x2="20" y2="3"></line>
+                                    <line x1="1" y1="14" x2="7" y2="14"></line>
+                                    <line x1="9" y1="8" x2="15" y2="8"></line>
+                                    <line x1="17" y1="16" x2="23" y2="16"></line>
+                                </svg>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="inst-icon-btn inst-icon-btn--danger"
+                                data-inst-action="delete"
+                                data-inst-key="${escapeHtml(inst.key)}"
+                                data-inst-name="${escapeHtml(inst.name)}"
+                                data-tooltip="${escapeHtml(t('dash.tip.delete'))}"
+                                aria-label="${escapeHtml(t('dash.tip.delete'))}"
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="3 6 5 6 21 6"></polyline>
+                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                    <path d="M10 11v6"></path>
+                                    <path d="M14 11v6"></path>
+                                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
                 `;
-                instanceListEl.appendChild(item);
-            }
-            instanceCountEl.textContent = runningCount;
-        }).catch(err => {
-            console.error("无法获取实例列表:", err);
-            instanceListEl.innerHTML = '<li>加载实例列表失败。</li>';
-        });
+
+                card.addEventListener('click', (e) => {
+                    if (e.target.closest('[data-inst-power]') || e.target.closest('[data-inst-action]') || e.target.closest('a')) {
+                        return;
+                    }
+                    window.location.href = consoleUrl;
+                });
+
+                card.addEventListener('keydown', (e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('[data-inst-power]') && !e.target.closest('[data-inst-action]')) {
+                        e.preventDefault();
+                        window.location.href = consoleUrl;
+                    }
+                });
+
+                instanceListEl.appendChild(card);
+            });
+
+            renderInstanceSummary(runningCount, instances.length);
+        } catch (err) {
+            console.error('无法获取实例列表:', err);
+            instanceListEl.innerHTML = '<div class="inst-empty-state">加载实例列表失败。</div>';
+        }
     }
+
+    async function handleQuickSettings(instanceKey) {
+        const inst = instancesByKey.get(instanceKey);
+        if (!inst) return;
+
+        const modePresets = [
+            { code: 'coop', label: '战役模式 (coop)' },
+            { code: 'realism', label: '写实模式 (realism)' },
+            { code: 'versus', label: '对抗模式 (versus)' },
+            { code: 'teamversus', label: '团队对抗 (teamversus)' },
+            { code: 'mutation12', label: '写实对抗 (mutation12)' },
+            { code: 'survival', label: '生存模式 (survival)' },
+            { code: 'scavenge', label: '清道夫模式 (scavenge)' }
+        ];
+        const curGamemode = (inst.gamemode || 'coop').trim().toLowerCase();
+        const isPreset = modePresets.some(m => m.code === curGamemode);
+        const selMode = isPreset ? curGamemode : '__custom__';
+
+        const rawExp = String(inst.expires_at || '').trim();
+        const isUnlimited = !rawExp || rawExp === '永久有效' || rawExp === '永久有效 (Unlimited)' || rawExp === 'Unlimited';
+        const parseExpToLocal = (s) => {
+            const m = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?/);
+            if (m) return `${m[1]}T${m[2]}:${m[3] || '00'}`;
+            const dt = new Date(Date.now() + 30 * 86400 * 1000);
+            const pad = n => String(n).padStart(2, '0');
+            return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T23:59:59`;
+        };
+        const expLocalVal = parseExpToLocal(isUnlimited ? '' : rawExp);
+
+        const { value: formValues } = await Swal.fire({
+            title: '实例快捷配置',
+            html: `
+                <div class="inst-swal-form">
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <label for="swalInstName">实例名称</label>
+                        <input id="swalInstName" type="text" value="${escapeHtml(inst.name)}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalInstMode">实例模式</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'swalInstMode',
+                            className: 'l4d2-select--compact',
+                            value: selMode,
+                            options: [
+                                ...modePresets.map(m => ({ value: m.code, label: m.label })),
+                                { value: '__custom__', label: '自定义 / 突变模式...' }
+                            ]
+                        })}
+                        <input id="swalInstModeCustom" type="text" style="margin-top:6px;${selMode === '__custom__' ? '' : 'display:none;'}" value="${escapeHtml(selMode === '__custom__' ? curGamemode : '')}" placeholder="输入 mp_gamemode 代码，如 mutation4">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalInstPort">监听端口</label>
+                        <input id="swalInstPort" type="text" value="${escapeHtml(inst.port)}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalInstMap">当前地图</label>
+                        <input id="swalInstMap" type="text" value="${escapeHtml(inst.map)}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalInstMaxPlayers">玩家上限</label>
+                        <input id="swalInstMaxPlayers" type="number" min="1" max="32" value="${escapeHtml(inst.maxplayers || 8)}">
+                    </div>
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <div class="inst-swal-field-head">
+                            <label for="swalInstExpires">到期时间</label>
+                            <label class="inst-swal-check">
+                                <input id="swalInstExpiresUnlimited" type="checkbox" ${isUnlimited ? 'checked' : ''}>
+                                <span>永久有效</span>
+                            </label>
+                        </div>
+                        <input id="swalInstExpires" type="datetime-local" step="1" value="${escapeHtml(expLocalVal)}" ${isUnlimited ? 'disabled' : ''}>
+                    </div>
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <label for="swalInstExtraParams">额外启动参数</label>
+                        <input id="swalInstExtraParams" type="text" value="${escapeHtml(inst.extra_params || '')}" placeholder='+sv_gametypes "coop,realism,survival" -tickrate 100'>
+                    </div>
+                </div>
+            `,
+            showCancelButton: true,
+            confirmButtonText: '保存配置',
+            cancelButtonText: '取消',
+            confirmButtonColor: '#1677FF',
+            cancelButtonColor: '#6B7280',
+            reverseButtons: true,
+            didOpen: () => {
+                if (window.L4D2Select) L4D2Select.initAll(Swal.getPopup());
+                const modeSel = document.getElementById('swalInstMode');
+                const modeCustom = document.getElementById('swalInstModeCustom');
+                const expCheck = document.getElementById('swalInstExpiresUnlimited');
+                const expInput = document.getElementById('swalInstExpires');
+                modeSel.addEventListener('change', () => {
+                    modeCustom.style.display = modeSel.value === '__custom__' ? 'block' : 'none';
+                    if (modeSel.value === '__custom__') modeCustom.focus();
+                });
+                expCheck.addEventListener('change', () => {
+                    expInput.disabled = expCheck.checked;
+                    if (!expCheck.checked && !expInput.value) {
+                        expInput.value = parseExpToLocal('');
+                    }
+                });
+            },
+            preConfirm: () => {
+                const name = document.getElementById('swalInstName').value.trim();
+                const modeSelVal = document.getElementById('swalInstMode').value;
+                const gamemode = modeSelVal === '__custom__'
+                    ? document.getElementById('swalInstModeCustom').value.trim()
+                    : modeSelVal;
+                const port = document.getElementById('swalInstPort').value.trim();
+                const map = document.getElementById('swalInstMap').value.trim();
+                const maxplayers = document.getElementById('swalInstMaxPlayers').value.trim();
+                const expUnlim = document.getElementById('swalInstExpiresUnlimited').checked;
+                const rawPicker = document.getElementById('swalInstExpires').value.trim();
+                let expires_at = '永久有效';
+                if (!expUnlim && rawPicker) {
+                    const [dPart, tPart] = rawPicker.split('T');
+                    expires_at = `${dPart} ${tPart && tPart.length === 5 ? `${tPart}:00` : (tPart || '23:59:59')}`;
+                }
+                const extra_params = document.getElementById('swalInstExtraParams').value.trim();
+                if (!name || !port) {
+                    Swal.showValidationMessage('实例名称和监听端口不能为空');
+                    return false;
+                }
+                if (!gamemode) {
+                    Swal.showValidationMessage('实例游戏模式不能为空');
+                    return false;
+                }
+                return { name, gamemode, port, map, maxplayers, expires_at, extra_params };
+            }
+        });
+
+        if (!formValues) return;
+
+        try {
+            const response = await fetch(`/api/console/${encodeURIComponent(instanceKey)}/settings`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(formValues)
+            });
+            const resData = await response.json();
+            if (!response.ok || !resData.success) {
+                throw new Error(resData.message || '保存配置失败');
+            }
+            showToast(resData.message || '实例配置已更新');
+            await updateInstances();
+        } catch (error) {
+            Swal.fire('保存失败', error.message, 'error');
+        }
+    }
+
+    async function handleDeleteInstance(instanceKey, instanceName) {
+        const confirmRes = await Swal.fire({
+            title: '确认删除实例？',
+            html: `即将移除实例 <b>${escapeHtml(instanceName)}</b>（<code>${escapeHtml(instanceKey)}</code>）。若实例正在运行将会被强制终止，此操作不可撤销。`,
+            icon: 'error',
+            showCancelButton: true,
+            confirmButtonText: '确认删除',
+            cancelButtonText: '取消',
+            confirmButtonColor: '#FF4D4F',
+            cancelButtonColor: '#6B7280',
+            reverseButtons: true
+        });
+        if (!confirmRes.isConfirmed) return;
+
+        try {
+            const response = await fetch(`/api/console/${encodeURIComponent(instanceKey)}`, {
+                method: 'DELETE'
+            });
+            const resData = await response.json();
+            if (!response.ok || !resData.success) {
+                throw new Error(resData.message || '删除实例失败');
+            }
+            showToast(resData.message || '实例已删除');
+            await updateInstances();
+        } catch (error) {
+            Swal.fire('删除失败', error.message, 'error');
+        }
+    }
+
+    instanceListEl.addEventListener('click', async (e) => {
+        const actionBtn = e.target.closest('[data-inst-action]');
+        if (actionBtn) {
+            e.stopPropagation();
+            const action = actionBtn.getAttribute('data-inst-action');
+            const instanceKey = actionBtn.getAttribute('data-inst-key');
+            const instanceName = actionBtn.getAttribute('data-inst-name') || instanceKey;
+            if (action === 'settings') {
+                await handleQuickSettings(instanceKey);
+            } else if (action === 'delete') {
+                await handleDeleteInstance(instanceKey, instanceName);
+            }
+            return;
+        }
+
+        const powerBtn = e.target.closest('[data-inst-power]');
+        if (!powerBtn || powerBtn.disabled) return;
+        e.stopPropagation();
+
+        const operation = powerBtn.getAttribute('data-inst-power');
+        const instanceKey = powerBtn.getAttribute('data-inst-key');
+        const instanceName = powerBtn.getAttribute('data-inst-name') || instanceKey;
+
+        if (operation === 'stop') {
+            const confirmRes = await Swal.fire({
+                title: '确认停止实例？',
+                html: `将向 <b>${escapeHtml(instanceName)}</b> 发送平滑停机指令，当前在线玩家将被安全断开连接。`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: '确认停止',
+                cancelButtonText: '取消',
+                confirmButtonColor: '#1E1E1E',
+                cancelButtonColor: '#6B7280',
+                reverseButtons: true
+            });
+            if (!confirmRes.isConfirmed) return;
+        } else if (operation === 'terminate') {
+            const confirmRes = await Swal.fire({
+                title: '危险操作：确认强制关闭？',
+                html: `强制关闭（<b>SIGKILL</b>）将立即杀死 <b>${escapeHtml(instanceName)}</b> 进程，未落盘的缓存数据可能丢失！`,
+                icon: 'error',
+                showCancelButton: true,
+                confirmButtonText: '强制关闭',
+                cancelButtonText: '取消',
+                confirmButtonColor: '#FF4D4F',
+                cancelButtonColor: '#6B7280',
+                reverseButtons: true
+            });
+            if (!confirmRes.isConfirmed) return;
+        }
+
+        powerBtn.disabled = true;
+        try {
+            const response = await fetch(`/api/console/${encodeURIComponent(instanceKey)}/power`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ operation })
+            });
+            const resData = await response.json();
+            if (!response.ok || !resData.success) {
+                throw new Error(resData.message || '电源控制操作失败');
+            }
+            showToast(resData.message || '操作成功');
+        } catch (error) {
+            Swal.fire('操作失败', error.message, 'error');
+        } finally {
+            await updateInstances();
+        }
+    });
 
     function updatePlugins() {
         fetchData('/api/plugins').then(data => {
-            pluginCountEl.textContent = data.installed.length;
+            const installedLen = Array.isArray(data.installed) ? data.installed.length : 0;
+            const availableLen = Array.isArray(data.available) ? data.available.length : 0;
+            dashboardState.installedPlugins = installedLen;
+            dashboardState.availablePlugins = availableLen;
+            pluginCountEl.textContent = String(installedLen);
+            renderFeatureNavGrid();
         }).catch(err => {
-            console.error("无法获取插件列表:", err);
+            console.error('无法获取插件列表:', err);
             pluginCountEl.textContent = 'N/A';
         });
     }
@@ -168,46 +907,24 @@ document.addEventListener('DOMContentLoaded', () => {
         el.style.color = condition ? 'var(--status-success)' : 'var(--status-danger)';
     }
 
-    // --- 事件处理 ---
-    window.handleAction = async function(action, payload) {
-        const result = await Swal.fire({
-            title: `确认操作`,
-            text: `你确定要执行 "${action}" ${payload ? '在 "' + payload + '" 上' : ''}吗?`,
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: '是的, 执行!',
-            cancelButtonText: '取消',
-            confirmButtonColor: 'var(--brand-accent)',
-            cancelButtonColor: 'var(--status-danger)'
-        });
-        if (!result.isConfirmed) return;
-
-        Swal.fire({ title: '正在处理...', text: '请稍候...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-        
-        try {
-            const response = await fetch('/api/action', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action, payload })
-            });
-            const resData = await response.json();
-            if (!response.ok || !resData.success) {
-                throw new Error(resData.message || '操作失败');
-            }
-            Swal.fire('成功!', resData.message, 'success');
-        } catch (error) {
-            Swal.fire('错误!', error.message, 'error');
-        } finally {
-            refreshAll();
-        }
-    };
-    
     function refreshAll() {
         updateStatus();
         updateInstances();
         updatePlugins();
     }
 
+    window.addEventListener('l4d2:navmodechange', renderFeatureNavGrid);
+    window.addEventListener('l4d2:langchange', () => {
+        if (dashboardState.serverDeployed !== null) {
+            updateStatusLabel(serverStatusEl, dashboardState.serverDeployed, t('dash.status.deployed'), t('dash.status.not_deployed'));
+        }
+        if (dashboardState.smInstalled !== null) {
+            updateStatusLabel(smStatusEl, dashboardState.smInstalled, t('dash.status.installed'), t('dash.status.not_installed'));
+        }
+        renderFeatureNavGrid();
+        updateInstances();
+    });
+    renderFeatureNavGrid();
     refreshAll();
     setInterval(refreshAll, 10000);
 });

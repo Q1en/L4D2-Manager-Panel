@@ -9,17 +9,23 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% include '_head_nav.html' %}
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 </head>
 <body>
 
+    {% with active_page='plugins' %}{% include '_global_navbar.html' %}{% endwith %}
+
     <div class="main-container">
         <header class="page-header">
-            <h1>插件管理</h1>
-            <a href="/" class="btn btn-secondary">
-                <i data-feather="arrow-left" style="width:18px; height:18px;"></i>
-                <span>返回仪表盘</span>
-            </a>
+            <h1 data-i18n="page.plugins">插件管理</h1>
+            <div class="page-header-actions">
+                {% with active_page='plugins', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
+                <a href="/" class="btn btn-secondary">
+                    <i data-feather="arrow-left" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.back_dashboard">返回仪表盘</span>
+                </a>
+            </div>
         </header>
 
         <div class="grid-container plugins-container">

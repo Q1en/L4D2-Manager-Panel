@@ -40,9 +40,10 @@ ScriptDir="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 PluginSourceDir="$ScriptDir/Available_Plugins"
 ReceiptsDir="$ScriptDir/Installed_Receipts"
 InstallerDir="$ScriptDir/SourceMod_Installers"
+ConsoleLogDir="$ScriptDir/logs"
 
 # 确保目录存在
-mkdir -p "$PluginSourceDir" "$ReceiptsDir" "$InstallerDir" "$ServerRoot"
+mkdir -p "$PluginSourceDir" "$ReceiptsDir" "$InstallerDir" "$ConsoleLogDir" "$ServerRoot"
 
 # --- 核心功能函数 ---
 
@@ -84,20 +85,38 @@ function Start-L4D2ServerInstance_NonInteractive() {
     fi
     eval "${ServerInstances[$instanceName]}" # 加载实例配置
 
+    # 允许通过环境变量覆盖控制台修改的实例参数
+    local GameMode=""
+    [ -n "${OVERRIDE_PORT:-}" ] && Port="$OVERRIDE_PORT"
+    [ -n "${OVERRIDE_HOSTNAME:-}" ] && HostName="$OVERRIDE_HOSTNAME"
+    [ -n "${OVERRIDE_MAP:-}" ] && StartMap="$OVERRIDE_MAP"
+    [ -n "${OVERRIDE_MAXPLAYERS:-}" ] && MaxPlayers="$OVERRIDE_MAXPLAYERS"
+    [ -n "${OVERRIDE_GAMEMODE:-}" ] && GameMode="$OVERRIDE_GAMEMODE"
+    [ "${OVERRIDE_EXTRA_PARAMS+x}" = "x" ] && ExtraParams="$OVERRIDE_EXTRA_PARAMS"
+
     local session_name="l4d2_manager_${instanceName}"
-    if screen -ls | grep -q "\.$session_name"; then
+    local log_file="$ConsoleLogDir/console_${instanceName}.log"
+    if screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
         echo "错误: 名为 '$session_name' 的 screen 会话已在运行。" >&2
         exit 1
     fi
 
     local srcds_path="./srcds_run"
-    local srcdsArgs="-console -game left4dead2 -port $Port +maxplayers $MaxPlayers +map $StartMap +hostname \"$HostName\" $ExtraParams"
+    local modeArgs=""
+    if [ -n "$GameMode" ]; then
+        modeArgs="+mp_gamemode $GameMode"
+        if [[ "$ExtraParams" != *"sv_gametypes"* ]]; then
+            modeArgs="+sv_gametypes $GameMode $modeArgs"
+        fi
+    fi
+    local srcdsArgs="-console -game left4dead2 -port $Port +maxplayers $MaxPlayers $modeArgs +map $StartMap +hostname \"$HostName\" $ExtraParams"
 
     echo "准备在 Screen 会话 '$session_name' 中启动服务器..."
     echo "执行命令: $srcds_path $srcdsArgs"
-    (cd "$ServerRoot" && screen -dmS "$session_name" $srcds_path $srcdsArgs)
+    (cd "$ServerRoot" && screen -L -Logfile "$log_file" -dmS "$session_name" $srcds_path $srcdsArgs 2>/dev/null || screen -dmS "$session_name" $srcds_path $srcdsArgs)
     sleep 1
-    if screen -ls | grep -q "\.$session_name"; then
+    if screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
+        screen -S "$session_name" -X logfile flush 0 >/dev/null 2>&1 || true
         echo "成功! 实例 '$instanceName' 已在 screen 会话 '$session_name' 中启动。"
     else
         echo "错误: 启动服务器失败。请检查 screen 和服务器文件是否正常。" >&2
@@ -108,13 +127,81 @@ function Start-L4D2ServerInstance_NonInteractive() {
 function Stop-L4D2ServerInstance_NonInteractive() {
     local instanceName="$1"
     local session_name="l4d2_manager_${instanceName}"
-    if ! screen -ls | grep -q "\.$session_name"; then
+    if ! screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
         echo "错误: 未找到名为 '$session_name' 的 screen 会话。" >&2
         exit 1
     fi
     echo "正在向会话 '$session_name' 发送 quit 指令..."
+    screen -S "$session_name" -X logfile flush 0 >/dev/null 2>&1 || true
     screen -S "$session_name" -X stuff $'quit\n'
+    for _ in {1..10}; do
+        if ! screen -ls | grep -qE "\.${session_name}[[:space:]]"; then break; fi
+        sleep 0.5
+    done
+    screen -wipe >/dev/null 2>&1 || true
     echo "成功! 停止指令已发送至实例 '$instanceName'。"
+}
+
+function Restart-L4D2ServerInstance_NonInteractive() {
+    local instanceName="$1"
+    local session_name="l4d2_manager_${instanceName}"
+    if screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
+        screen -S "$session_name" -X logfile flush 0 >/dev/null 2>&1 || true
+        screen -S "$session_name" -X stuff $'quit\n'
+        for _ in {1..5}; do
+            if ! screen -ls | grep -qE "\.${session_name}[[:space:]]"; then break; fi
+            sleep 1
+        done
+        if screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
+            screen -S "$session_name" -X quit 2>/dev/null || true
+            sleep 1
+        fi
+    fi
+    Start-L4D2ServerInstance_NonInteractive "$instanceName"
+}
+
+function Terminate-L4D2ServerInstance_NonInteractive() {
+    local instanceName="$1"
+    local session_name="l4d2_manager_${instanceName}"
+    if ! screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
+        echo "实例 '$instanceName' 当前未运行。"
+        return 0
+    fi
+    local session_pids
+    session_pids=$(screen -ls | grep -E "\.${session_name}[[:space:]]" | awk -F. '{print $1}' | tr -d ' \t')
+    screen -S "$session_name" -X quit 2>/dev/null || true
+    for pid in $session_pids; do
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            pkill -9 -P "$pid" 2>/dev/null || true
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+    done
+    screen -wipe >/dev/null 2>&1 || true
+    echo "成功! 实例 '$instanceName' 已被强制终止 (SIGKILL)。"
+}
+
+function Send-L4D2ConsoleCommand_NonInteractive() {
+    local instanceName="$1"
+    local consoleCmd="$2"
+    local session_name="l4d2_manager_${instanceName}"
+    if [ -z "$consoleCmd" ]; then
+        echo "错误: 命令不能为空。" >&2; exit 1
+    fi
+    if ! screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
+        echo "错误: 实例 '$instanceName' 未在运行。" >&2; exit 1
+    fi
+    screen -S "$session_name" -X logfile flush 0 >/dev/null 2>&1 || true
+    screen -S "$session_name" -X stuff "${consoleCmd}"$'\n'
+    echo "成功! 已向实例 '$instanceName' 发送指令: $consoleCmd"
+}
+
+function Get-L4D2ConsoleLog_NonInteractive() {
+    local instanceName="$1"
+    local tailLines="${2:-200}"
+    local log_file="$ConsoleLogDir/console_${instanceName}.log"
+    if [ -f "$log_file" ]; then
+        tail -n "$tailLines" "$log_file" | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+    fi
 }
 
 function Invoke-PluginInstallation() {
@@ -291,12 +378,17 @@ case "$ACTION" in
         for name in "${!ServerInstances[@]}"; do
             session_name="l4d2_manager_${name}"
             running="false"
-            if screen -ls | grep -q "\.$session_name"; then
+            if screen -ls | grep -qE "\.${session_name}[[:space:]]"; then
                 running="true"
             fi
+            Port=""
+            HostName=""
+            StartMap=""
+            MaxPlayers=""
+            ExtraParams=""
             eval "${ServerInstances[$name]}"
             if ! $first; then json+=","; fi
-            json+="\"$name\": {\"port\": \"$Port\", \"hostname\": \"$HostName\", \"map\": \"$StartMap\", \"maxplayers\": \"$MaxPlayers\", \"running\": $running}"
+            json+="$(json_escape "$name"): {\"port\": $(json_escape "$Port"), \"hostname\": $(json_escape "$HostName"), \"map\": $(json_escape "$StartMap"), \"maxplayers\": $(json_escape "$MaxPlayers"), \"extra_params\": $(json_escape "$ExtraParams"), \"running\": $running}"
             first=false
         done
         json+="}"
@@ -341,6 +433,22 @@ case "$ACTION" in
 
     stop_instance)
         Stop-L4D2ServerInstance_NonInteractive "$1"
+        ;;
+
+    restart_instance)
+        Restart-L4D2ServerInstance_NonInteractive "$1"
+        ;;
+
+    terminate_instance)
+        Terminate-L4D2ServerInstance_NonInteractive "$1"
+        ;;
+
+    send_command)
+        Send-L4D2ConsoleCommand_NonInteractive "$1" "$2"
+        ;;
+
+    get_console_log)
+        Get-L4D2ConsoleLog_NonInteractive "$1" "$2"
         ;;
     
     install_plugin)

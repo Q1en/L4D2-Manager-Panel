@@ -1,0 +1,2659 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实例管理控制台 - L4D2 管理面板</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+    {% include '_head_nav.html' %}
+</head>
+<body class="console-body">
+
+    <!-- ================= A. 顶部全局导航栏（仅在顶部全局导航栏模式下显示） ================= -->
+    {% with active_page='console' %}{% include '_global_navbar.html' %}{% endwith %}
+
+    <!-- ================= 主容器 ================= -->
+    <main class="console-main">
+
+        <!-- Dashboard 卡片模式下使用的原版页头样式 -->
+        <header class="page-header">
+            <h1 data-i18n="page.console">实例管理控制台</h1>
+            <div class="page-header-actions">
+                {% with active_page='console', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
+                <a href="/" class="btn btn-secondary">
+                    <i data-feather="arrow-left" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.back_dashboard">返回仪表盘</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- ================= B. 实例标题下拉切换与电源控制栏 ================= -->
+        <section class="instance-control-bar" aria-label="实例状态与电源控制">
+            <!-- 左侧实例可点击切换器与状态徽章 -->
+            <div class="instance-identity">
+                <div class="instance-avatar" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="4 17 10 11 4 5"></polyline>
+                        <line x1="12" y1="19" x2="20" y2="19"></line>
+                    </svg>
+                </div>
+
+                <div class="instance-title-wrap">
+                    <div class="instance-selector-dropdown" id="instanceSelectorDropdown">
+                        <button
+                            type="button"
+                            class="instance-selector-trigger"
+                            id="instanceSelectorTrigger"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            title="点击切换服务器实例"
+                            data-i18n-title="con.switch_tip"
+                        >
+                            <span class="instance-title" id="headerInstanceName">-</span>
+                            <span class="instance-selector-caret" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="6 9 12 15 18 9"></polyline>
+                                </svg>
+                            </span>
+                        </button>
+                        <div class="instance-selector-menu" id="instanceSelectorMenu" role="listbox" aria-label="切换服务器实例"></div>
+                    </div>
+
+                    <div class="badge-group">
+                        <span class="ui-badge ui-badge-stopped" id="headerStatusBadge">
+                            <span class="badge-pulse-dot"></span>
+                            <span id="headerStatusText">-</span>
+                        </span>
+                        <span class="ui-badge ui-badge-purple" id="headerTypeBadge" hidden></span>
+                        <span class="ui-badge ui-badge-blue" id="headerEndpointBadge">-</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧核心操作按钮组（启动 / 停止合一） -->
+            <div class="instance-actions">
+                <button type="button" class="ctrl-btn" id="btnPowerToggle" data-power-action="stop">
+                    <span id="btnPowerToggleIcon" style="display:inline-flex;align-items:center;" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                    </span>
+                    <span id="btnPowerToggleText" data-i18n="con.btn.stop">停止</span>
+                </button>
+                <button type="button" class="ctrl-btn" id="btnRestart">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                    <span data-i18n="con.btn.restart">重启</span>
+                </button>
+                <button type="button" class="ctrl-btn ctrl-btn-terminate" id="btnTerminate">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                    <span data-i18n="con.btn.terminate">强制终止</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ================= C. 实时终端控制台（核心区） ================= -->
+        <section class="terminal-section" aria-label="实时终端控制台">
+            <div class="terminal-window">
+                <div class="terminal-topbar">
+                    <div class="terminal-topbar-left">
+                        <div class="terminal-dots" aria-hidden="true">
+                            <span class="dot-red"></span>
+                            <span class="dot-yellow"></span>
+                            <span class="dot-green"></span>
+                        </div>
+                        <span class="terminal-session-label" id="terminalSessionLabel">-</span>
+                    </div>
+                    <div class="terminal-topbar-right">
+                        <button type="button" class="term-tool-btn is-active" id="btnToggleStream" title="开启或暂停实时日志流" data-i18n-title="con.term.stream_tip">
+                            <span>● 实时日志流</span>
+                        </button>
+                        <button type="button" class="term-tool-btn" id="btnClearTerminal" title="清空当前终端屏幕" data-i18n-title="con.term.clear_tip">
+                            <span data-i18n="con.term.clear">清屏</span>
+                        </button>
+                        <button type="button" class="term-tool-btn" id="btnDownloadLog" title="导出当前终端日志" data-i18n-title="con.term.export_tip">
+                            <span data-i18n="con.term.export">导出</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="terminal-viewport" id="terminalViewport" role="log" aria-live="polite"></div>
+
+                <button type="button" class="scroll-bottom-pill" id="scrollBottomPill">
+                    <span data-i18n="con.term.scroll_bottom">↓ 有新日志 · 回到底部</span>
+                </button>
+            </div>
+
+            <!-- 独立白色圆角命令输入栏 -->
+            <form class="command-input-bar" id="commandForm" autocomplete="off">
+                <span class="command-prompt-icon" aria-hidden="true">&gt;_</span>
+                <input
+                    type="text"
+                    id="commandInput"
+                    class="command-input"
+                    placeholder="输入命令并按回车发送，使用上下方向键切换历史命令"
+                    data-i18n-placeholder="con.cmd.placeholder"
+                    aria-label="服务端控制台命令输入"
+                >
+                <button type="submit" class="command-send-btn">
+                    <span data-i18n="con.cmd.send">发送</span>
+                </button>
+            </form>
+        </section>
+
+        <!-- ================= D. 底部双栏信息与管理区 (4:8) ================= -->
+        <section class="bottom-split-grid">
+
+            <!-- 左侧卡片：基本信息 -->
+            <div class="console-card">
+                <div class="console-card-header">
+                    <h2 class="console-card-title" data-i18n="con.card.basic">基本信息</h2>
+                </div>
+
+                <div class="basic-info-head">
+                    <p class="basic-instance-name" id="basicInstanceName">-</p>
+                    <div class="badge-group">
+                        <span class="ui-badge ui-badge-stopped" id="basicStatusBadge">-</span>
+                        <span class="ui-badge ui-badge-purple" id="basicTypeBadge" hidden></span>
+                        <span class="ui-badge ui-badge-blue" id="basicStartsBadge">-</span>
+                    </div>
+                </div>
+
+                <div class="meta-list">
+                    <div class="meta-row">
+                        <span class="meta-label" data-i18n="con.meta.expires">到期时间</span>
+                        <span class="meta-value" id="metaExpiresAt">-</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label" data-i18n="con.meta.created">创建时间</span>
+                        <span class="meta-value" id="metaCreatedAt">-</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label" data-i18n="con.meta.last_started">上次启动时间</span>
+                        <span class="meta-value" id="metaLastStartedAt">-</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label" data-i18n="con.meta.encoding">输入 / 输出编码</span>
+                        <span class="meta-value" id="metaEncoding">-</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label" data-i18n="con.meta.current_map">当前地图</span>
+                        <span class="meta-value" id="metaCurrentMap">-</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label" data-i18n="con.meta.players">在线玩家 / 上限</span>
+                        <span class="meta-value" id="metaPlayersCount">-</span>
+                    </div>
+                </div>
+
+                <div class="id-copy-section">
+                    <div class="id-row">
+                        <div class="id-row-left">
+                            <span class="id-caption" data-i18n="con.meta.instance_id">实例 ID</span>
+                            <code class="id-code" id="metaInstanceId">-</code>
+                        </div>
+                        <button type="button" class="copy-icon-btn" data-copy-target="metaInstanceId" title="复制 ID" data-i18n-title="con.copy_id" aria-label="复制实例 ID">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        </button>
+                    </div>
+                    <div class="id-row">
+                        <div class="id-row-left">
+                            <span class="id-caption" data-i18n="con.meta.node_id">节点 ID</span>
+                            <code class="id-code" id="metaNodeId">-</code>
+                        </div>
+                        <button type="button" class="copy-icon-btn" data-copy-target="metaNodeId" title="复制 ID" data-i18n-title="con.copy_id" aria-label="复制节点 ID">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧卡片：实例管理 -->
+            <div class="console-card">
+                <div class="console-card-header">
+                    <h2 class="console-card-title" data-i18n="con.card.manage">实例管理</h2>
+                </div>
+
+                <div class="manage-grid">
+                    <!-- 1. 配置文件 -->
+                    <button type="button" class="manage-tile" data-module="configs">
+                        <div class="manage-tile-top">
+                            <h3 class="manage-tile-title" data-i18n="con.tile.configs.title">配置文件</h3>
+                        </div>
+                        <span class="manage-tile-go"><span data-i18n="con.tile.go">进入</span><span class="go-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></span></span>
+                        <svg class="manage-tile-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                            <line x1="16" y1="13" x2="8" y2="13"></line>
+                            <line x1="16" y1="17" x2="8" y2="17"></line>
+                        </svg>
+                    </button>
+
+                    <!-- 2. 玩家查询与管理 -->
+                    <button type="button" class="manage-tile" data-module="players">
+                        <div class="manage-tile-top">
+                            <h3 class="manage-tile-title" data-i18n="con.tile.players.title">玩家查询与管理</h3>
+                        </div>
+                        <span class="manage-tile-go"><span data-i18n="con.tile.go">进入</span><span class="go-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></span></span>
+                        <svg class="manage-tile-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                            <circle cx="9" cy="7" r="4"></circle>
+                            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                        </svg>
+                    </button>
+
+                    <!-- 3. 终端设置 -->
+                    <button type="button" class="manage-tile" data-module="terminal">
+                        <div class="manage-tile-top">
+                            <h3 class="manage-tile-title" data-i18n="con.tile.terminal.title">终端设置</h3>
+                        </div>
+                        <span class="manage-tile-go"><span data-i18n="con.tile.go">进入</span><span class="go-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></span></span>
+                        <svg class="manage-tile-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="4 17 10 11 4 5"></polyline>
+                            <line x1="12" y1="19" x2="20" y2="19"></line>
+                        </svg>
+                    </button>
+
+                    <!-- 4. 计划任务 -->
+                    <button type="button" class="manage-tile" data-module="tasks">
+                        <div class="manage-tile-top">
+                            <h3 class="manage-tile-title" data-i18n="con.tile.tasks.title">计划任务</h3>
+                        </div>
+                        <span class="manage-tile-go"><span data-i18n="con.tile.go">进入</span><span class="go-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></span></span>
+                        <svg class="manage-tile-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <polyline points="12 6 12 12 16 14"></polyline>
+                        </svg>
+                    </button>
+
+                    <!-- 5. 切换地图 -->
+                    <button type="button" class="manage-tile" data-module="maps">
+                        <div class="manage-tile-top">
+                            <h3 class="manage-tile-title" data-i18n="con.tile.maps.title">切换地图</h3>
+                        </div>
+                        <span class="manage-tile-go"><span data-i18n="con.tile.go">进入</span><span class="go-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></span></span>
+                        <svg class="manage-tile-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+                            <line x1="8" y1="2" x2="8" y2="18"></line>
+                            <line x1="16" y1="6" x2="16" y2="22"></line>
+                        </svg>
+                    </button>
+
+                    <!-- 6. 实例设置 -->
+                    <button type="button" class="manage-tile" data-module="settings">
+                        <div class="manage-tile-top">
+                            <h3 class="manage-tile-title" data-i18n="con.tile.settings.title">实例设置</h3>
+                        </div>
+                        <span class="manage-tile-go"><span data-i18n="con.tile.go">进入</span><span class="go-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></span></span>
+                        <svg class="manage-tile-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="4" y1="21" x2="4" y2="14"></line>
+                            <line x1="4" y1="10" x2="4" y2="3"></line>
+                            <line x1="12" y1="21" x2="12" y2="12"></line>
+                            <line x1="12" y1="8" x2="12" y2="3"></line>
+                            <line x1="20" y1="21" x2="20" y2="16"></line>
+                            <line x1="20" y1="12" x2="20" y2="3"></line>
+                            <line x1="1" y1="14" x2="7" y2="14"></line>
+                            <line x1="9" y1="8" x2="15" y2="8"></line>
+                            <line x1="17" y1="16" x2="23" y2="16"></line>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- 轻提示 Toast 容器 -->
+    <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+    <!-- 通用子功能交互模态框 -->
+    <div class="console-modal-backdrop" id="moduleModalBackdrop" role="dialog" aria-modal="true">
+        <div class="console-modal-panel">
+            <div class="console-modal-header">
+                <h3 id="moduleModalTitle">模块管理</h3>
+                <button type="button" class="console-modal-close" id="moduleModalClose" aria-label="关闭">&times;</button>
+            </div>
+            <div class="console-modal-body" id="moduleModalBody"></div>
+            <div class="console-modal-footer" id="moduleModalFooter"></div>
+        </div>
+    </div>
+
+<script>
+(() => {
+    const INITIAL_INSTANCE_KEY = {{ initial_instance | tojson }};
+    const t = (key, params) => (window.L4D2I18n ? window.L4D2I18n.t(key, params) : key);
+
+    // --- 核心状态 ---
+    let currentInstanceKey = INITIAL_INSTANCE_KEY;
+    let currentInstance = null;
+    let cachedInstances = [];
+    let availableMaps = [];
+    let availableCampaigns = [];
+    let availableModePresets = [
+        { code: 'coop', value: '战役模式 (Coop)', label_zh: '战役模式 (coop)', label_en: 'Campaign (coop)' },
+        { code: 'realism', value: '写实模式 (Realism)', label_zh: '写实模式 (realism)', label_en: 'Realism (realism)' },
+        { code: 'versus', value: '对抗模式 (Versus)', label_zh: '对抗模式 (versus)', label_en: 'Versus (versus)' },
+        { code: 'teamversus', value: '团队对抗 (Team Versus)', label_zh: '团队对抗 (teamversus)', label_en: 'Team Versus (teamversus)' },
+        { code: 'mutation12', value: '写实对抗 (Realism Versus)', label_zh: '写实对抗 (mutation12)', label_en: 'Realism Versus (mutation12)' },
+        { code: 'survival', value: '生存模式 (Survival)', label_zh: '生存模式 (survival)', label_en: 'Survival (survival)' },
+        { code: 'scavenge', value: '清道夫模式 (Scavenge)', label_zh: '清道夫模式 (scavenge)', label_en: 'Scavenge (scavenge)' }
+    ];
+    let currentLogOffset = 0;
+
+    // 终端历史指令栈与草稿保留（初始为空，仅记录用户实际输入的命令）
+    const commandHistory = [];
+    let historyCursor = 0;
+    let unsentDraft = '';
+
+    // 终端偏好设置（持久化至 localStorage）
+    const defaultTermPrefs = {
+        liveStream: true,
+        streamIntervalSec: 4,
+        fontSize: 13,
+        viewportHeight: 400,
+        autoScroll: true
+    };
+    let termPrefs = {
+        ...defaultTermPrefs,
+        ...JSON.parse(localStorage.getItem('l4d2_console_prefs') || '{}')
+    };
+    let streamTimer = null;
+
+    // DOM 引用
+    const selectorDropdownEl = document.getElementById('instanceSelectorDropdown');
+    const selectorTriggerEl = document.getElementById('instanceSelectorTrigger');
+    const selectorMenuEl = document.getElementById('instanceSelectorMenu');
+    const viewportEl = document.getElementById('terminalViewport');
+    const scrollPillEl = document.getElementById('scrollBottomPill');
+    const cmdFormEl = document.getElementById('commandForm');
+    const cmdInputEl = document.getElementById('commandInput');
+    const btnPowerToggle = document.getElementById('btnPowerToggle');
+    const btnPowerToggleIcon = document.getElementById('btnPowerToggleIcon');
+    const btnPowerToggleText = document.getElementById('btnPowerToggleText');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnTerminate = document.getElementById('btnTerminate');
+
+    const ICON_PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
+    const ICON_STOP_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>';
+    const btnToggleStream = document.getElementById('btnToggleStream');
+    const modalBackdrop = document.getElementById('moduleModalBackdrop');
+    const modalPanel = modalBackdrop.querySelector('.console-modal-panel');
+    const modalTitle = document.getElementById('moduleModalTitle');
+    const modalBody = document.getElementById('moduleModalBody');
+    const modalFooter = document.getElementById('moduleModalFooter');
+
+    // --- 工具函数 ---
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function renderNumberInputHtml({ id, value = '', min = '', max = '', step = '1', placeholder = '', wrapperId = '', wrapperStyle = '' }) {
+        const attrs = [
+            `id="${escapeHtml(id)}"`,
+            'type="number"',
+            'class="l4d2-number-input"',
+            min !== '' && min !== undefined && min !== null ? `min="${escapeHtml(min)}"` : '',
+            max !== '' && max !== undefined && max !== null ? `max="${escapeHtml(max)}"` : '',
+            step !== '' && step !== undefined && step !== null ? `step="${escapeHtml(step)}"` : '',
+            value !== '' && value !== undefined && value !== null ? `value="${escapeHtml(value)}"` : '',
+            placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''
+        ].filter(Boolean).join(' ');
+        const wrapIdAttr = wrapperId ? ` id="${escapeHtml(wrapperId)}"` : '';
+        const wrapStyleAttr = wrapperStyle ? ` style="${escapeHtml(wrapperStyle)}"` : '';
+        return `
+            <div${wrapIdAttr} class="l4d2-number-field"${wrapStyleAttr}>
+                <input ${attrs}>
+                <div class="l4d2-number-steppers" aria-hidden="true">
+                    <button type="button" class="l4d2-number-step" data-step="up" tabindex="-1">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                    </button>
+                    <button type="button" class="l4d2-number-step" data-step="down" tabindex="-1">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                </div>
+            </div>
+        `.trim();
+    }
+
+    document.addEventListener('click', (e) => {
+        const stepBtn = e.target.closest('.l4d2-number-field .l4d2-number-step');
+        if (!stepBtn || stepBtn.disabled) return;
+        const field = stepBtn.closest('.l4d2-number-field');
+        const input = field ? field.querySelector('input[type="number"]') : null;
+        if (!input || input.disabled) return;
+
+        const step = input.step && input.step !== 'any' ? Number(input.step) : 1;
+        const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
+        const hasMin = input.min !== '';
+        const hasMax = input.max !== '';
+        const min = hasMin ? Number(input.min) : -Infinity;
+        const max = hasMax ? Number(input.max) : Infinity;
+
+        const parsed = parseFloat(input.value);
+        const dir = stepBtn.dataset.step === 'up' ? 1 : -1;
+        let next;
+        if (!Number.isFinite(parsed)) {
+            next = dir > 0 ? (hasMin ? min : safeStep) : (hasMin ? min : 0);
+        } else {
+            next = parsed + dir * safeStep;
+        }
+        if (hasMin && next < min) next = min;
+        if (hasMax && next > max) next = max;
+
+        const nextStr = String(next);
+        if (input.value !== nextStr) {
+            input.value = nextStr;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        input.focus();
+    });
+
+    function getStatusLabel(status) {
+        if (status === 'running') return t('con.status.running');
+        if (status === 'restarting') return t('con.status.restarting');
+        return t('con.status.stopped');
+    }
+
+    function isUnlimitedExpires(raw) {
+        const s = String(raw ?? '').trim();
+        return !s || s === '永久有效' || s === '永久有效 (Unlimited)' || s === 'Unlimited';
+    }
+
+    function formatExpiresText(raw) {
+        if (isUnlimitedExpires(raw)) {
+            return t('con.meta.unlimited');
+        }
+        return raw;
+    }
+
+    function toDatetimeLocalValue(raw) {
+        const s = String(raw ?? '').trim();
+        const m = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?/);
+        if (m) {
+            return `${m[1]}T${m[2]}:${m[3] || '00'}`;
+        }
+        const mDate = s.match(/^(\d{4}-\d{2}-\d{2})$/);
+        if (mDate) {
+            return `${mDate[1]}T23:59:59`;
+        }
+        return '';
+    }
+
+    function defaultFutureDatetimeLocal(days = 30) {
+        const dt = new Date(Date.now() + days * 86400 * 1000);
+        const pad = n => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T23:59:59`;
+    }
+
+    function fromDatetimeLocalValue(val) {
+        const s = String(val ?? '').trim();
+        if (!s) return '永久有效';
+        const parts = s.split('T');
+        if (parts.length !== 2) return s;
+        const timePart = parts[1].length === 5 ? `${parts[1]}:00` : parts[1];
+        return `${parts[0]} ${timePart}`;
+    }
+
+    function getPresetModeLabel(preset) {
+        const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+        return lang === 'en' ? (preset.label_en || preset.value) : (preset.label_zh || preset.value);
+    }
+
+    function stripChapterNumberPrefix(rawTitle, indexNum) {
+        const s = String(rawTitle ?? '').trim();
+        const re = new RegExp(`^0?${Number(indexNum)}\\s*[:：.\\-、]\\s*`);
+        return s.replace(re, '').trim() || s;
+    }
+
+    function resolveInstanceMapSummary(inst) {
+        const rawCode = String(inst?.map || '').trim();
+        if (!rawCode) {
+            return { shortLabel: '-', detailLabel: '-', fullTitle: '-', known: false, builtin: true };
+        }
+        const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+        let info = inst?.map_info && inst.map_info.known ? inst.map_info : null;
+
+        if (!info && Array.isArray(availableCampaigns) && availableCampaigns.length) {
+            const low = rawCode.toLowerCase();
+            for (const camp of availableCampaigns) {
+                const pool = camp.all_chapters || camp.chapters || [];
+                const hit = pool.find(ch => String(ch.code || '').toLowerCase() === low);
+                if (hit) {
+                    info = {
+                        code: hit.code,
+                        campaign_zh: camp.title_zh,
+                        campaign_en: camp.title_en,
+                        chapter_zh: hit.title_zh,
+                        chapter_en: hit.title_en,
+                        chapter_index: hit.index,
+                        builtin: Boolean(camp.builtin),
+                        known: true
+                    };
+                    break;
+                }
+            }
+        }
+
+        if (!info || !info.known) {
+            return {
+                shortLabel: rawCode,
+                detailLabel: rawCode,
+                fullTitle: rawCode,
+                known: false,
+                builtin: false
+            };
+        }
+
+        const campTitle = lang === 'en'
+            ? (info.campaign_en || info.campaign_zh)
+            : (info.campaign_zh || info.campaign_en);
+        const rawChap = lang === 'en'
+            ? (info.chapter_en || info.chapter_zh)
+            : (info.chapter_zh || info.chapter_en);
+        const cleanChap = info.chapter_index
+            ? `${info.chapter_index}. ${stripChapterNumberPrefix(rawChap, info.chapter_index)}`
+            : rawChap;
+        const typePrefix = !info.builtin ? `[${t('con.modal.maps.badge_third_party')}] ` : '';
+
+        return {
+            shortLabel: `${campTitle} · ${cleanChap}`,
+            detailLabel: `${typePrefix}${campTitle} · ${cleanChap}`,
+            fullTitle: `${campTitle} · ${cleanChap} (${rawCode})`,
+            known: true,
+            builtin: Boolean(info.builtin),
+            campTitle,
+            cleanChap
+        };
+    }
+
+    function showToast(message) {
+        const stack = document.getElementById('toastStack');
+        const toast = document.createElement('div');
+        toast.className = 'toast-item';
+        toast.innerHTML = `
+            <span class="toast-check">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </span>
+            <span>${escapeHtml(message)}</span>
+        `;
+        stack.appendChild(toast);
+        setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateY(-6px)';
+            toast.style.transition = 'all 0.2s ease';
+            setTimeout(() => toast.remove(), 220);
+        }, 1800);
+    }
+
+    async function copyToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.left = '-9999px';
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+    }
+
+    async function apiRequest(url, options = {}) {
+        const res = await fetch(url, {
+            headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+            ...options
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) {
+            throw new Error(data.message || data.error || `HTTP ${res.status}`);
+        }
+        return data;
+    }
+
+    async function confirmDangerousAction({ title, htmlText, confirmText, isDanger }) {
+        if (window.Swal) {
+            const res = await Swal.fire({
+                title,
+                html: htmlText,
+                icon: isDanger ? 'error' : 'warning',
+                showCancelButton: true,
+                confirmButtonText: confirmText,
+                cancelButtonText: t('con.common.cancel'),
+                confirmButtonColor: isDanger ? '#DC3545' : '#1E1E1E',
+                cancelButtonColor: '#6B7280',
+                reverseButtons: true
+            });
+            return Boolean(res.isConfirmed);
+        }
+        return new Promise((resolve) => {
+            openModal(
+                title,
+                `<p style="margin:0;color:var(--text-secondary);line-height:1.65;">${htmlText}</p>`,
+                `
+                    <button type="button" class="ctrl-btn" id="fallbackCancelBtn">${escapeHtml(t('con.common.cancel'))}</button>
+                    <button type="button" class="ctrl-btn ${isDanger ? 'ctrl-btn-terminate' : ''}" id="fallbackOkBtn">${escapeHtml(confirmText)}</button>
+                `
+            );
+            document.getElementById('fallbackCancelBtn').onclick = () => { closeModal(); resolve(false); };
+            document.getElementById('fallbackOkBtn').onclick = () => { closeModal(); resolve(true); };
+        });
+    }
+
+    // --- 下沉式实例切换下拉框交互 ---
+    function closeSelectorDropdown() {
+        selectorDropdownEl.classList.remove('is-open');
+        selectorTriggerEl.setAttribute('aria-expanded', 'false');
+    }
+
+    function renderSelectorMenu() {
+        selectorMenuEl.innerHTML = `<div class="instance-selector-menu-header">${escapeHtml(t('con.switch_header'))}</div>`;
+        cachedInstances.forEach(item => {
+            const isSelected = item.key === currentInstanceKey;
+            const isRun = item.status === 'running';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `instance-option-item ${isSelected ? 'is-selected' : ''}`;
+            btn.setAttribute('role', 'option');
+            btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            btn.innerHTML = `
+                <div class="instance-option-main">
+                    <span class="inst-opt-dot ${isRun ? 'is-running' : ''}"></span>
+                    <div class="inst-opt-texts">
+                        <span class="inst-opt-name">${escapeHtml(item.name)}</span>
+                        <span class="inst-opt-sub">${escapeHtml(item.key)} · ${escapeHtml(item.port)} · ${escapeHtml(getStatusLabel(item.status))}</span>
+                    </div>
+                </div>
+                <span class="inst-opt-check" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                </span>
+            `;
+            btn.addEventListener('click', () => {
+                closeSelectorDropdown();
+                if (item.key === currentInstanceKey) return;
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', `/console?instance=${encodeURIComponent(item.key)}`);
+                }
+                loadInstanceConsole(item.key);
+            });
+            selectorMenuEl.appendChild(btn);
+        });
+    }
+
+    selectorTriggerEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !selectorDropdownEl.classList.contains('is-open');
+        if (willOpen) {
+            renderSelectorMenu();
+            selectorDropdownEl.classList.add('is-open');
+            selectorTriggerEl.setAttribute('aria-expanded', 'true');
+        } else {
+            closeSelectorDropdown();
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('#instanceSelectorDropdown')) {
+            closeSelectorDropdown();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeSelectorDropdown();
+        }
+    });
+
+    // --- 终端渲染与滚动控制 ---
+    function formatLogLine(raw) {
+        let safe = escapeHtml(raw);
+        safe = safe.replace(/^(\[\d{2}:\d{2}:\d{2}\])/, '<span class="log-ts">$1</span>');
+        if (safe.includes('&gt;_')) {
+            return `<div class="log-line log-cmd-echo">${safe}</div>`;
+        }
+        safe = safe
+            .replace(/\[(INFO|TELEMETRY|CHAT|HELP|SERVER|CONFIG)\]/g, '<span class="log-tag-info">[$1]</span>')
+            .replace(/\[(STEAM)\]/g, '<span class="log-tag-steam">[$1]</span>')
+            .replace(/\[(SOURCEMOD|SM|DIRECTOR)\]/g, '<span class="log-tag-sm">[$1]</span>')
+            .replace(/\[(WARN)\]/g, '<span class="log-tag-warn">[$1]</span>')
+            .replace(/\[(ERROR|FATAL)\]/g, '<span class="log-tag-error">[$1]</span>')
+            .replace(/\[(SYSTEM|CONSOLE)\]/g, '<span class="log-tag-system">[$1]</span>');
+        return `<div class="log-line">${safe}</div>`;
+    }
+
+    function isNearBottom() {
+        return viewportEl.scrollHeight - viewportEl.scrollTop - viewportEl.clientHeight < 48;
+    }
+
+    function scrollToBottom(force = false) {
+        if (force || (termPrefs.autoScroll && isNearBottom())) {
+            viewportEl.scrollTop = viewportEl.scrollHeight;
+            scrollPillEl.classList.remove('visible');
+        } else {
+            scrollPillEl.classList.add('visible');
+        }
+    }
+
+    function appendLogLines(lines, forceScroll = false) {
+        if (!Array.isArray(lines) || !lines.length) return;
+        const wasNearBottom = isNearBottom();
+        const html = lines.map(formatLogLine).join('');
+        viewportEl.insertAdjacentHTML('beforeend', html);
+
+        while (viewportEl.childElementCount > 400) {
+            viewportEl.removeChild(viewportEl.firstElementChild);
+        }
+
+        if (forceScroll || (termPrefs.autoScroll && wasNearBottom)) {
+            viewportEl.scrollTop = viewportEl.scrollHeight;
+            scrollPillEl.classList.remove('visible');
+        } else {
+            scrollPillEl.classList.add('visible');
+        }
+    }
+
+    function syncStreamButtonText() {
+        btnToggleStream.classList.toggle('is-active', Boolean(termPrefs.liveStream));
+        btnToggleStream.querySelector('span').textContent = termPrefs.liveStream
+            ? t('con.term.stream_on')
+            : t('con.term.stream_off');
+    }
+
+    function applyTerminalPrefs() {
+        viewportEl.style.fontSize = `${termPrefs.fontSize}px`;
+        viewportEl.style.height = `${termPrefs.viewportHeight}px`;
+        syncStreamButtonText();
+        localStorage.setItem('l4d2_console_prefs', JSON.stringify(termPrefs));
+        restartStreamTimer();
+    }
+
+    function restartStreamTimer() {
+        if (streamTimer) {
+            clearInterval(streamTimer);
+            streamTimer = null;
+        }
+        if (!termPrefs.liveStream) return;
+        const ms = Math.max(2, Number(termPrefs.streamIntervalSec) || 4) * 1000;
+        streamTimer = setInterval(async () => {
+            if (!currentInstance || currentInstance.status !== 'running' || document.hidden) return;
+            try {
+                const data = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/stream_tick`, {
+                    method: 'POST',
+                    body: JSON.stringify({ offset: currentLogOffset })
+                });
+                if (typeof data.log_offset === 'number') {
+                    currentLogOffset = data.log_offset;
+                }
+                if (data.new_logs && data.new_logs.length) {
+                    appendLogLines(data.new_logs, false);
+                }
+                if (data.instance) {
+                    renderInstanceMeta(data.instance);
+                }
+            } catch (_) {
+                // ignore transient polling error
+            }
+        }, ms);
+    }
+
+    // --- 界面状态同步渲染 ---
+    function renderInstanceMeta(inst) {
+        currentInstance = inst;
+        const isRunning = inst.status === 'running';
+        const statusLabel = getStatusLabel(inst.status);
+        const badgeClass = isRunning ? 'ui-badge-running' : (inst.status === 'restarting' ? 'ui-badge-busy' : 'ui-badge-stopped');
+
+        document.getElementById('headerInstanceName').textContent = inst.name;
+        document.getElementById('headerStatusText').textContent = statusLabel;
+        document.getElementById('headerStatusBadge').className = `ui-badge ${badgeClass}`;
+        const modeTagText = inst.type_badge || '战役模式 (Coop)';
+        const headerTypeBadgeEl = document.getElementById('headerTypeBadge');
+        headerTypeBadgeEl.textContent = modeTagText;
+        headerTypeBadgeEl.hidden = !modeTagText;
+        const mapSummary = resolveInstanceMapSummary(inst);
+        const endpointBadgeEl = document.getElementById('headerEndpointBadge');
+        endpointBadgeEl.textContent = `${inst.port} · ${mapSummary.shortLabel}`;
+        endpointBadgeEl.title = `${inst.port} · ${mapSummary.fullTitle}`;
+        document.getElementById('terminalSessionLabel').textContent = `screen://l4d2_manager_${inst.key} · ${inst.io_encoding}`;
+
+        // 右侧启动/停止合一动态切换按钮
+        const isRestarting = inst.status === 'restarting';
+        btnPowerToggle.disabled = isRestarting;
+        btnPowerToggle.setAttribute('data-power-action', isRunning ? 'stop' : 'start');
+        btnPowerToggle.className = isRunning ? 'ctrl-btn' : 'ctrl-btn ctrl-btn-start';
+        btnPowerToggleIcon.innerHTML = isRunning ? ICON_STOP_SVG : ICON_PLAY_SVG;
+        btnPowerToggleText.textContent = isRunning ? t('con.btn.stop') : t('con.btn.start');
+        btnPowerToggleText.setAttribute('data-i18n', isRunning ? 'con.btn.stop' : 'con.btn.start');
+        btnTerminate.disabled = !isRunning;
+
+        // 左侧基本信息卡片
+        document.getElementById('basicInstanceName').textContent = inst.name;
+        const basicStatusEl = document.getElementById('basicStatusBadge');
+        basicStatusEl.textContent = statusLabel;
+        basicStatusEl.className = `ui-badge ${badgeClass}`;
+        const basicTypeBadgeEl = document.getElementById('basicTypeBadge');
+        basicTypeBadgeEl.textContent = modeTagText;
+        basicTypeBadgeEl.hidden = !modeTagText;
+        document.getElementById('basicStartsBadge').textContent = t('con.basic.starts', { count: inst.start_count });
+
+        document.getElementById('metaExpiresAt').textContent = formatExpiresText(inst.expires_at);
+        document.getElementById('metaCreatedAt').textContent = inst.created_at;
+        document.getElementById('metaLastStartedAt').textContent = inst.last_started_at;
+        document.getElementById('metaEncoding').textContent = inst.io_encoding;
+        const metaMapEl = document.getElementById('metaCurrentMap');
+        if (metaMapEl) {
+            metaMapEl.textContent = mapSummary.detailLabel;
+            metaMapEl.title = mapSummary.fullTitle;
+        }
+        document.getElementById('metaPlayersCount').textContent = `${inst.players_online} / ${inst.maxplayers}`;
+        document.getElementById('metaInstanceId').textContent = inst.instance_id;
+        document.getElementById('metaNodeId').textContent = inst.node_id;
+    }
+
+    async function loadInstanceList() {
+        const data = await apiRequest('/api/console/instances');
+        availableMaps = data.maps || availableMaps;
+        if (Array.isArray(data.campaigns) && data.campaigns.length) {
+            availableCampaigns = data.campaigns;
+        }
+        if (Array.isArray(data.mode_presets) && data.mode_presets.length) {
+            availableModePresets = data.mode_presets;
+        }
+        cachedInstances = data.instances || [];
+        renderSelectorMenu();
+    }
+
+    async function loadInstanceConsole(instanceKey) {
+        if (!instanceKey) {
+            await loadInstanceList();
+            if (cachedInstances.length) {
+                return loadInstanceConsole(cachedInstances[0].key);
+            }
+            return;
+        }
+        currentInstanceKey = instanceKey;
+        const data = await apiRequest(`/api/console/${encodeURIComponent(instanceKey)}`);
+        availableMaps = data.maps || availableMaps;
+        if (Array.isArray(data.campaigns) && data.campaigns.length) {
+            availableCampaigns = data.campaigns;
+        }
+        if (Array.isArray(data.mode_presets) && data.mode_presets.length) {
+            availableModePresets = data.mode_presets;
+        }
+        currentLogOffset = Number(data.log_offset || 0);
+        viewportEl.innerHTML = '';
+        renderInstanceMeta(data.instance);
+        appendLogLines(data.instance.logs || [], true);
+        await loadInstanceList();
+    }
+
+    // --- 电源操作（含停止 / 强制终止二次确认） ---
+    async function triggerPowerAction(operation) {
+        if (!currentInstance) return;
+
+        if (operation === 'stop') {
+            const ok = await confirmDangerousAction({
+                title: t('con.confirm.stop_title'),
+                htmlText: t('con.confirm.stop_body', { name: escapeHtml(currentInstance.name) }),
+                confirmText: t('con.confirm.stop_ok'),
+                isDanger: false
+            });
+            if (!ok) return;
+        } else if (operation === 'terminate') {
+            const ok = await confirmDangerousAction({
+                title: t('con.confirm.term_title'),
+                htmlText: t('con.confirm.term_body', { name: escapeHtml(currentInstance.name) }),
+                confirmText: t('con.confirm.term_ok'),
+                isDanger: true
+            });
+            if (!ok) return;
+        }
+
+        if (operation === 'restart') {
+            renderInstanceMeta({ ...currentInstance, status: 'restarting' });
+        }
+
+        try {
+            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/power`, {
+                method: 'POST',
+                body: JSON.stringify({ operation, offset: currentLogOffset })
+            });
+            if (typeof res.log_offset === 'number') {
+                currentLogOffset = res.log_offset;
+            }
+            renderInstanceMeta(res.instance);
+            appendLogLines(res.new_logs || [], true);
+            showToast(res.message);
+            await loadInstanceList();
+        } catch (err) {
+            showToast(err.message);
+            await loadInstanceConsole(currentInstanceKey);
+        }
+    }
+
+    // --- 命令发送与上下方向键历史指令翻阅 ---
+    cmdFormEl.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const cmd = cmdInputEl.value.trim();
+        if (!cmd) return;
+
+        if (commandHistory[commandHistory.length - 1] !== cmd) {
+            commandHistory.push(cmd);
+        }
+        historyCursor = commandHistory.length;
+        unsentDraft = '';
+        cmdInputEl.value = '';
+
+        if (cmd.toLowerCase() === 'clear' || cmd.toLowerCase() === 'cls') {
+            viewportEl.innerHTML = '';
+            showToast(t('con.term.cleared'));
+            return;
+        }
+
+        try {
+            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/command`, {
+                method: 'POST',
+                body: JSON.stringify({ command: cmd, offset: currentLogOffset })
+            });
+            if (typeof res.log_offset === 'number') {
+                currentLogOffset = res.log_offset;
+            }
+            if (res.instance) renderInstanceMeta(res.instance);
+            appendLogLines(res.new_logs || [], true);
+            if (cmd.toLowerCase() === 'quit') await loadInstanceList();
+        } catch (err) {
+            showToast(err.message);
+        }
+    });
+
+    cmdInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!commandHistory.length) return;
+            if (historyCursor === commandHistory.length) {
+                unsentDraft = cmdInputEl.value;
+            }
+            if (historyCursor > 0) {
+                historyCursor--;
+                cmdInputEl.value = commandHistory[historyCursor];
+                queueMicrotask(() => cmdInputEl.setSelectionRange(cmdInputEl.value.length, cmdInputEl.value.length));
+            }
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (historyCursor < commandHistory.length - 1) {
+                historyCursor++;
+                cmdInputEl.value = commandHistory[historyCursor];
+            } else {
+                historyCursor = commandHistory.length;
+                cmdInputEl.value = unsentDraft;
+            }
+            queueMicrotask(() => cmdInputEl.setSelectionRange(cmdInputEl.value.length, cmdInputEl.value.length));
+        }
+    });
+
+    // --- 一键复制 ID 反馈 ---
+    document.querySelectorAll('.copy-icon-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const targetId = btn.getAttribute('data-copy-target');
+            const text = document.getElementById(targetId)?.textContent?.trim();
+            if (!text || text === '-') return;
+            try {
+                await copyToClipboard(text);
+                btn.classList.add('copied');
+                showToast(t('con.copied'));
+                setTimeout(() => btn.classList.remove('copied'), 1400);
+            } catch (_) {
+                showToast(t('con.copy_failed'));
+            }
+        });
+    });
+
+    // --- 模态框开关辅助 ---
+    function openModal(title, bodyHtml, footerHtml = '', opts = {}) {
+        if (window.L4D2Select) L4D2Select.closeAll();
+        if (modalPanel) {
+            modalPanel.classList.toggle('console-modal-panel--wide', Boolean(opts.wide));
+        }
+        modalTitle.textContent = title;
+        modalBody.innerHTML = bodyHtml;
+        modalFooter.innerHTML = footerHtml;
+        if (window.L4D2Select) L4D2Select.initAll(modalBody);
+        modalBackdrop.classList.add('open');
+    }
+
+    function closeModal() {
+        if (window.L4D2Select) L4D2Select.closeAll();
+        modalBackdrop.classList.remove('open');
+        if (modalPanel) {
+            modalPanel.classList.remove('console-modal-panel--wide');
+        }
+    }
+
+    document.getElementById('moduleModalClose').addEventListener('click', closeModal);
+    modalBackdrop.addEventListener('click', (e) => {
+        if (e.target === modalBackdrop) closeModal();
+    });
+
+    // --- 6 个实例管理子功能模块实现 ---
+    const moduleHandlers = {
+        // 1. 配置文件
+        async configs() {
+            const listData = await apiRequest('/api/console/configs');
+            const fileItems = Array.isArray(listData.file_items) && listData.file_items.length
+                ? listData.file_items
+                : (listData.files || ['left4dead2/cfg/server.cfg']).map(p => ({ path: p, exists: false, size: 0 }));
+            const serverDeployed = listData.server_deployed !== false;
+
+            const existingFirst = fileItems.find(item => item.exists);
+            let activePath = (existingFirst && existingFirst.path) || fileItems[0]?.path || 'left4dead2/cfg/server.cfg';
+            let activeFileData = await apiRequest(`/api/console/configs?path=${encodeURIComponent(activePath)}`);
+
+            const isRunning = currentInstance && currentInstance.status === 'running';
+
+            openModal(
+                t('con.modal.configs.title'),
+                `
+                    ${!serverDeployed ? `<div class="modal-hint-banner modal-hint-banner--warn">${escapeHtml(t('con.modal.configs.not_deployed'))}</div>` : ''}
+                    <div class="modal-toolbar">
+                        <div class="modal-toolbar-left" style="flex:1;min-width:240px;">
+                            ${window.L4D2Select.renderHtml({
+                                id: 'cfgSelect',
+                                className: 'l4d2-select--compact',
+                                style: 'max-width:410px;',
+                                value: activePath,
+                                options: fileItems.map(item => ({
+                                    value: item.path,
+                                    label: item.exists ? item.path : `${item.path} (${t('con.modal.configs.uncreated_tag')})`
+                                }))
+                            })}
+                            <button type="button" class="ctrl-btn ctrl-btn-sm" id="btnReloadCfg">${escapeHtml(t('con.modal.common.refresh'))}</button>
+                        </div>
+                        <div class="modal-toolbar-right">
+                            <a href="/files" class="nav-link active" style="font-size:12.5px;">${escapeHtml(t('con.modal.configs.open_fm'))}</a>
+                        </div>
+                    </div>
+                    <div class="modal-hint-banner modal-hint-banner--warn" id="cfgStatusBar" style="display:none;">
+                        <span id="cfgStatusText"></span>
+                    </div>
+                    <textarea id="cfgEditorArea" class="modal-textarea" spellcheck="false" placeholder="${escapeHtml(t('con.modal.configs.editor_ph'))}"></textarea>
+                `,
+                `
+                    <button type="button" class="ctrl-btn" id="btnCancelCfg">${escapeHtml(t('con.common.cancel'))}</button>
+                    ${isRunning ? `<button type="button" class="ctrl-btn ctrl-btn-primary-soft" id="btnSaveAndExecCfg">${escapeHtml(t('con.modal.configs.save_apply'))}</button>` : ''}
+                    <button type="button" class="command-send-btn" id="btnSaveCfg">${escapeHtml(t('con.modal.configs.save'))}</button>
+                `,
+                { wide: true }
+            );
+
+            const cfgSelect = document.getElementById('cfgSelect');
+            const cfgArea = document.getElementById('cfgEditorArea');
+            const cfgStatusBar = document.getElementById('cfgStatusBar');
+            const cfgStatusText = document.getElementById('cfgStatusText');
+            const btnSaveExec = document.getElementById('btnSaveAndExecCfg');
+
+            function updateCfgUI(path, fileData) {
+                activePath = path;
+                activeFileData = fileData;
+                cfgArea.value = fileData.content ?? '';
+                const exists = Boolean(fileData.exists);
+
+                if (!exists) {
+                    cfgStatusBar.style.display = 'flex';
+                    cfgStatusText.textContent = t('con.modal.configs.status_missing');
+                } else {
+                    cfgStatusBar.style.display = 'none';
+                    cfgStatusText.textContent = '';
+                }
+
+                if (btnSaveExec) {
+                    const canApply = path.endsWith('.cfg') || path.endsWith('admins_simple.ini');
+                    btnSaveExec.style.display = canApply ? 'inline-flex' : 'none';
+                }
+            }
+
+            async function loadSelectedFile(path) {
+                cfgArea.disabled = true;
+                try {
+                    const res = await apiRequest(`/api/console/configs?path=${encodeURIComponent(path)}`);
+                    updateCfgUI(path, res);
+                } catch (err) {
+                    showToast(err.message);
+                } finally {
+                    cfgArea.disabled = false;
+                }
+            }
+
+            async function saveConfig(applyNow = false) {
+                const payload = { path: cfgSelect.value, content: cfgArea.value };
+                if (applyNow && currentInstanceKey) {
+                    payload.exec_instance = currentInstanceKey;
+                }
+                try {
+                    const res = await apiRequest('/api/console/configs', {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                    if (cfgSelect.updateOptionLabel) {
+                        cfgSelect.updateOptionLabel(cfgSelect.value, cfgSelect.value);
+                    }
+                    updateCfgUI(cfgSelect.value, { exists: true, size: res.size ?? cfgArea.value.length, content: cfgArea.value });
+                    showToast(res.message);
+                } catch (err) {
+                    showToast(err.message);
+                }
+            }
+
+            updateCfgUI(activePath, activeFileData);
+
+            document.getElementById('btnCancelCfg').addEventListener('click', closeModal);
+            cfgSelect.addEventListener('change', () => loadSelectedFile(cfgSelect.value));
+            document.getElementById('btnReloadCfg').addEventListener('click', () => loadSelectedFile(cfgSelect.value));
+            document.getElementById('btnSaveCfg').addEventListener('click', () => saveConfig(false));
+            if (btnSaveExec) {
+                btnSaveExec.addEventListener('click', () => saveConfig(true));
+            }
+        },
+
+        // 2. 玩家查询与管理（查询 / 踢出 / 封禁与解封 / 添加与移除管理员）
+        async players(initialTab = 'online') {
+            if (!currentInstanceKey) return;
+
+            let activeTab = initialTab;
+            let stateData = {
+                players: [],
+                admins: [],
+                bans: [],
+                sm_installed: false,
+                instance: currentInstance
+            };
+
+            const ADMIN_ROLE_PRESETS = [
+                { id: 'root', immunity: 99, flags: 'z', labelKey: 'con.modal.players.role_root' },
+                { id: 'admin', immunity: 50, flags: 'abcdefghjk', labelKey: 'con.modal.players.role_admin' },
+                { id: 'mod', immunity: 20, flags: 'abcdfgjk', labelKey: 'con.modal.players.role_mod' },
+                { id: 'custom', immunity: 99, flags: 'z', labelKey: 'con.modal.players.role_custom' }
+            ];
+
+            async function fetchPlayersData() {
+                const data = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players`);
+                if (typeof data.log_offset === 'number') {
+                    currentLogOffset = data.log_offset;
+                }
+                if (data.new_logs && data.new_logs.length) {
+                    appendLogLines(data.new_logs, false);
+                }
+                if (data.instance) {
+                    renderInstanceMeta(data.instance);
+                }
+                stateData = data;
+                return data;
+            }
+
+            async function promptBanDialog(player = {}) {
+                const defaultSid = player.steam_id && player.steam_id !== '-' ? player.steam_id : '';
+                const playerLabel = player.name ? `${escapeHtml(player.name)}` : escapeHtml(t('con.modal.players.manual_target'));
+                if (!window.Swal) {
+                    const sid = window.prompt('SteamID (STEAM_1:x:xxxx):', defaultSid);
+                    if (!sid) return null;
+                    const minStr = window.prompt('Minutes (0 = permanent):', '0');
+                    if (minStr === null) return null;
+                    return { steam_id: sid.trim(), minutes: Number(minStr) || 0, reason: '' };
+                }
+                const res = await Swal.fire({
+                    title: t('con.modal.players.ban_title'),
+                    html: `
+                        <div class="swal-inline-form">
+                            <div style="font-size:13px;color:#4B5563;">${escapeHtml(t('con.modal.players.ban_target'))}: <b>${playerLabel}</b></div>
+                            <div class="swal-inline-field">
+                                <label for="swalBanSteamId">SteamID</label>
+                                <input id="swalBanSteamId" class="modal-input modal-input-mono" value="${escapeHtml(defaultSid)}" placeholder="STEAM_1:1:12345678">
+                            </div>
+                            <div class="swal-inline-field">
+                                <label for="swalBanDuration">${escapeHtml(t('con.modal.players.ban_duration'))}</label>
+                                ${window.L4D2Select.renderHtml({
+                                    id: 'swalBanDuration',
+                                    value: '0',
+                                    options: [
+                                        { value: '0', label: t('con.modal.players.ban_perm') },
+                                        { value: '30', label: t('con.modal.players.ban_30m') },
+                                        { value: '60', label: t('con.modal.players.ban_1h') },
+                                        { value: '1440', label: t('con.modal.players.ban_1d') },
+                                        { value: '10080', label: t('con.modal.players.ban_7d') },
+                                        { value: 'custom', label: t('con.modal.players.ban_custom') }
+                                    ]
+                                })}
+                                ${renderNumberInputHtml({
+                                    id: 'swalBanCustomMin',
+                                    wrapperId: 'swalBanCustomMinWrap',
+                                    wrapperStyle: 'display:none;margin-top:6px;',
+                                    min: 1,
+                                    step: 1,
+                                    placeholder: t('con.modal.players.ban_custom_ph')
+                                })}
+                            </div>
+                            <div class="swal-inline-field">
+                                <label for="swalBanReason">${escapeHtml(t('con.modal.players.ban_reason'))}</label>
+                                <input id="swalBanReason" class="modal-input" placeholder="${escapeHtml(t('con.modal.players.ban_reason_ph'))}">
+                            </div>
+                        </div>
+                    `,
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: t('con.modal.players.ban_confirm'),
+                    cancelButtonText: t('con.common.cancel'),
+                    confirmButtonColor: '#DC3545',
+                    cancelButtonColor: '#6B7280',
+                    reverseButtons: true,
+                    didOpen: () => {
+                        if (window.L4D2Select) L4D2Select.initAll(Swal.getPopup());
+                        const sel = document.getElementById('swalBanDuration');
+                        const customWrapEl = document.getElementById('swalBanCustomMinWrap');
+                        const customEl = document.getElementById('swalBanCustomMin');
+                        sel.addEventListener('change', () => {
+                            customWrapEl.style.display = sel.value === 'custom' ? 'inline-flex' : 'none';
+                            if (sel.value === 'custom') customEl.focus();
+                        });
+                    },
+                    preConfirm: () => {
+                        const sid = document.getElementById('swalBanSteamId').value.trim();
+                        if (!sid) {
+                            Swal.showValidationMessage(t('con.modal.players.err_steamid'));
+                            return false;
+                        }
+                        const selVal = document.getElementById('swalBanDuration').value;
+                        let minutes = 0;
+                        if (selVal === 'custom') {
+                            minutes = parseInt(document.getElementById('swalBanCustomMin').value, 10);
+                            if (!Number.isFinite(minutes) || minutes <= 0) {
+                                Swal.showValidationMessage(t('con.modal.players.err_duration'));
+                                return false;
+                            }
+                        } else {
+                            minutes = parseInt(selVal, 10) || 0;
+                        }
+                        const reason = document.getElementById('swalBanReason').value.trim();
+                        return { steam_id: sid, minutes, reason };
+                    }
+                });
+                return res.isConfirmed ? res.value : null;
+            }
+
+            async function promptAdminDialog(player = {}) {
+                const defaultSid = player.steam_id && player.steam_id !== '-' ? player.steam_id : '';
+                const defaultRemark = player.name || '';
+                if (!window.Swal) {
+                    const sid = window.prompt('SteamID (STEAM_1:x:xxxx):', defaultSid);
+                    if (!sid) return null;
+                    return { steam_id: sid.trim(), immunity: 99, flags: 'z', remark: defaultRemark };
+                }
+                const res = await Swal.fire({
+                    title: t('con.modal.players.admin_title'),
+                    html: `
+                        <div class="swal-inline-form">
+                            <div class="swal-inline-field">
+                                <label for="swalAdminSteamId">SteamID</label>
+                                <input id="swalAdminSteamId" class="modal-input modal-input-mono" value="${escapeHtml(defaultSid)}" placeholder="STEAM_1:1:12345678">
+                            </div>
+                            <div class="swal-inline-field">
+                                <label for="swalAdminRole">${escapeHtml(t('con.modal.players.admin_role'))}</label>
+                                ${window.L4D2Select.renderHtml({
+                                    id: 'swalAdminRole',
+                                    value: ADMIN_ROLE_PRESETS[0].id,
+                                    options: ADMIN_ROLE_PRESETS.map(r => ({ value: r.id, label: t(r.labelKey) }))
+                                })}
+                            </div>
+                            <div id="swalAdminCustomBox" class="modal-field-grid" style="display:none;">
+                                <div class="swal-inline-field">
+                                    <label for="swalAdminImmunity">${escapeHtml(t('con.modal.players.admin_immunity'))}</label>
+                                    ${renderNumberInputHtml({
+                                        id: 'swalAdminImmunity',
+                                        min: 0,
+                                        max: 99,
+                                        step: 1,
+                                        value: 99
+                                    })}
+                                </div>
+                                <div class="swal-inline-field">
+                                    <label for="swalAdminFlags">${escapeHtml(t('con.modal.players.admin_flags'))}</label>
+                                    <input id="swalAdminFlags" class="modal-input modal-input-mono" value="z" placeholder="z / abcdefghjk">
+                                </div>
+                            </div>
+                            <div class="swal-inline-field">
+                                <label for="swalAdminRemark">${escapeHtml(t('con.modal.players.admin_remark'))}</label>
+                                <input id="swalAdminRemark" class="modal-input" value="${escapeHtml(defaultRemark)}" placeholder="${escapeHtml(t('con.modal.players.admin_remark_ph'))}">
+                            </div>
+                        </div>
+                    `,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: t('con.modal.players.admin_confirm'),
+                    cancelButtonText: t('con.common.cancel'),
+                    confirmButtonColor: '#007AFF',
+                    cancelButtonColor: '#6B7280',
+                    reverseButtons: true,
+                    didOpen: () => {
+                        if (window.L4D2Select) L4D2Select.initAll(Swal.getPopup());
+                        const roleSel = document.getElementById('swalAdminRole');
+                        const customBox = document.getElementById('swalAdminCustomBox');
+                        roleSel.addEventListener('change', () => {
+                            customBox.style.display = roleSel.value === 'custom' ? 'grid' : 'none';
+                        });
+                    },
+                    preConfirm: () => {
+                        const sid = document.getElementById('swalAdminSteamId').value.trim();
+                        if (!sid) {
+                            Swal.showValidationMessage(t('con.modal.players.err_steamid'));
+                            return false;
+                        }
+                        const roleId = document.getElementById('swalAdminRole').value;
+                        let immunity = 99;
+                        let flags = 'z';
+                        if (roleId === 'custom') {
+                            immunity = parseInt(document.getElementById('swalAdminImmunity').value, 10);
+                            if (!Number.isFinite(immunity)) immunity = 0;
+                            flags = document.getElementById('swalAdminFlags').value.trim().toLowerCase();
+                            if (!/^[a-z]{1,26}$/.test(flags)) {
+                                Swal.showValidationMessage(t('con.modal.players.err_flags'));
+                                return false;
+                            }
+                        } else {
+                            const preset = ADMIN_ROLE_PRESETS.find(r => r.id === roleId) || ADMIN_ROLE_PRESETS[0];
+                            immunity = preset.immunity;
+                            flags = preset.flags;
+                        }
+                        const remark = document.getElementById('swalAdminRemark').value.trim();
+                        return { steam_id: sid, immunity, flags, remark };
+                    }
+                });
+                return res.isConfirmed ? res.value : null;
+            }
+
+            function renderPlayersModal() {
+                const players = stateData.players || [];
+                const admins = stateData.admins || [];
+                const bans = stateData.bans || [];
+                const inst = stateData.instance || currentInstance || {};
+                const smInstalled = Boolean(stateData.sm_installed);
+
+                let tabBodyHtml = '';
+                if (activeTab === 'online') {
+                    const rowsHtml = players.length
+                        ? players.map((p, idx) => `
+                            <tr>
+                                <td style="font-weight:600;">
+                                    <span>${escapeHtml(p.name)}</span>
+                                    ${p.is_admin ? `<span class="ui-badge ui-badge-purple" style="margin-left:6px;padding:2px 7px;font-size:11px;">${escapeHtml(t('con.modal.players.badge_admin'))}</span>` : ''}
+                                </td>
+                                <td style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);">${escapeHtml(p.steam_id || '-')}</td>
+                                <td>${p.ping != null ? `<span class="ui-badge ui-badge-running">${escapeHtml(p.ping)} ms</span>` : '<span style="color:var(--text-secondary);">-</span>'}</td>
+                                <td style="color:var(--text-secondary);">${escapeHtml(p.connected || '-')}</td>
+                                <td style="text-align:right;">
+                                    <div class="player-actions-group">
+                                        <button type="button" class="ctrl-btn ctrl-btn-sm ctrl-btn-primary-soft" data-admin-idx="${idx}">${escapeHtml(p.is_admin ? t('con.modal.players.edit_admin') : t('con.modal.players.add_admin'))}</button>
+                                        <button type="button" class="ctrl-btn ctrl-btn-sm ctrl-btn-warn" data-ban-idx="${idx}">${escapeHtml(t('con.modal.players.ban'))}</button>
+                                        <button type="button" class="ctrl-btn ctrl-btn-sm ctrl-btn-terminate" data-kick-idx="${idx}">${escapeHtml(t('con.modal.players.kick'))}</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('')
+                        : `<tr><td colspan="5" style="padding:28px;text-align:center;color:var(--text-secondary);">${escapeHtml(t('con.modal.players.empty'))}</td></tr>`;
+
+                    tabBodyHtml = `
+                        <div class="modal-table-wrap">
+                            <table class="modal-table">
+                                <thead>
+                                    <tr>
+                                        <th>${escapeHtml(t('con.modal.players.col_name'))}</th>
+                                        <th>${escapeHtml(t('con.modal.players.col_steam'))}</th>
+                                        <th>${escapeHtml(t('con.modal.players.col_ping'))}</th>
+                                        <th>${escapeHtml(t('con.modal.players.col_time'))}</th>
+                                        <th style="text-align:right;">${escapeHtml(t('con.modal.players.col_act'))}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${rowsHtml}</tbody>
+                            </table>
+                        </div>
+                    `;
+                } else if (activeTab === 'admins') {
+                    const adminRows = admins.length
+                        ? admins.map(a => `
+                            <tr>
+                                <td style="font-family:var(--font-mono);font-size:12.5px;font-weight:600;">${escapeHtml(a.steam_id)}</td>
+                                <td><span class="ui-badge ui-badge-purple">${escapeHtml(a.access)}</span></td>
+                                <td style="color:var(--text-secondary);">${escapeHtml(a.remark || '-')}</td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ctrl-btn ctrl-btn-sm ctrl-btn-terminate" data-remove-admin="${escapeHtml(a.steam_id)}">${escapeHtml(t('con.modal.players.remove_admin'))}</button>
+                                </td>
+                            </tr>
+                        `).join('')
+                        : `<tr><td colspan="4" style="padding:22px;text-align:center;color:var(--text-secondary);">${escapeHtml(t('con.modal.players.admins_empty'))}</td></tr>`;
+
+                    tabBodyHtml = `
+                        ${!smInstalled ? `<div class="modal-hint-banner modal-hint-banner--warn">${escapeHtml(t('con.modal.players.no_sm_hint'))}</div>` : ''}
+                        <div class="modal-table-wrap">
+                            <table class="modal-table">
+                                <thead>
+                                    <tr>
+                                        <th>SteamID</th>
+                                        <th>${escapeHtml(t('con.modal.players.col_access'))}</th>
+                                        <th>${escapeHtml(t('con.modal.players.col_remark'))}</th>
+                                        <th style="text-align:right;">${escapeHtml(t('con.modal.players.col_act'))}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${adminRows}</tbody>
+                            </table>
+                        </div>
+                        <div class="modal-inline-card">
+                            <h4 class="modal-inline-card-title">${escapeHtml(t('con.modal.players.manual_add_admin'))}</h4>
+                            <div class="modal-inline-form">
+                                <input type="text" id="quickAdminSteamId" class="modal-input modal-input-mono" placeholder="STEAM_1:1:12345678">
+                                ${window.L4D2Select.renderHtml({
+                                    id: 'quickAdminRole',
+                                    value: '99:z',
+                                    options: [
+                                        { value: '99:z', label: t('con.modal.players.role_root') },
+                                        { value: '50:abcdefghjk', label: t('con.modal.players.role_admin') },
+                                        { value: '20:abcdfgjk', label: t('con.modal.players.role_mod') }
+                                    ]
+                                })}
+                                <input type="text" id="quickAdminRemark" class="modal-input" placeholder="${escapeHtml(t('con.modal.players.admin_remark_ph'))}">
+                                <button type="button" class="command-send-btn" id="btnQuickAddAdmin">${escapeHtml(t('con.modal.players.add_admin'))}</button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const banRows = bans.length
+                        ? bans.map(b => `
+                            <tr>
+                                <td style="font-family:var(--font-mono);font-size:12.5px;font-weight:600;">${escapeHtml(b.steam_id)}</td>
+                                <td><span class="ui-badge ui-badge-stopped">${b.minutes === 0 ? escapeHtml(t('con.modal.players.ban_perm')) : `${escapeHtml(b.minutes)} min`}</span></td>
+                                <td style="color:var(--text-secondary);">${escapeHtml(b.remark || '-')}</td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ctrl-btn ctrl-btn-sm ctrl-btn-primary-soft" data-unban-sid="${escapeHtml(b.steam_id)}">${escapeHtml(t('con.modal.players.unban'))}</button>
+                                </td>
+                            </tr>
+                        `).join('')
+                        : `<tr><td colspan="4" style="padding:22px;text-align:center;color:var(--text-secondary);">${escapeHtml(t('con.modal.players.bans_empty'))}</td></tr>`;
+
+                    tabBodyHtml = `
+                        <div class="modal-table-wrap">
+                            <table class="modal-table">
+                                <thead>
+                                    <tr>
+                                        <th>SteamID</th>
+                                        <th>${escapeHtml(t('con.modal.players.ban_duration'))}</th>
+                                        <th>${escapeHtml(t('con.modal.players.col_remark'))}</th>
+                                        <th style="text-align:right;">${escapeHtml(t('con.modal.players.col_act'))}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${banRows}</tbody>
+                            </table>
+                        </div>
+                        <div class="modal-inline-card">
+                            <h4 class="modal-inline-card-title">${escapeHtml(t('con.modal.players.manual_ban'))}</h4>
+                            <div class="modal-inline-form">
+                                <input type="text" id="quickBanSteamId" class="modal-input modal-input-mono" placeholder="STEAM_1:1:12345678">
+                                ${window.L4D2Select.renderHtml({
+                                    id: 'quickBanMinutes',
+                                    value: '0',
+                                    options: [
+                                        { value: '0', label: t('con.modal.players.ban_perm') },
+                                        { value: '30', label: t('con.modal.players.ban_30m') },
+                                        { value: '60', label: t('con.modal.players.ban_1h') },
+                                        { value: '1440', label: t('con.modal.players.ban_1d') },
+                                        { value: '10080', label: t('con.modal.players.ban_7d') }
+                                    ]
+                                })}
+                                <input type="text" id="quickBanReason" class="modal-input" placeholder="${escapeHtml(t('con.modal.players.ban_reason_ph'))}">
+                                <button type="button" class="ctrl-btn ctrl-btn-terminate" id="btnQuickBan">${escapeHtml(t('con.modal.players.ban'))}</button>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                openModal(
+                    t('con.modal.players.title', { online: players.length, max: inst.maxplayers || 8 }),
+                    `
+                        <div class="modal-toolbar">
+                            <div class="modal-tabs" role="tablist">
+                                <button type="button" class="modal-tab-btn ${activeTab === 'online' ? 'is-active' : ''}" data-player-tab="online">
+                                    <span>${escapeHtml(t('con.modal.players.tab_online'))}</span>
+                                    <span class="modal-tab-count">${players.length}</span>
+                                </button>
+                                <button type="button" class="modal-tab-btn ${activeTab === 'admins' ? 'is-active' : ''}" data-player-tab="admins">
+                                    <span>${escapeHtml(t('con.modal.players.tab_admins'))}</span>
+                                    <span class="modal-tab-count">${admins.length}</span>
+                                </button>
+                                <button type="button" class="modal-tab-btn ${activeTab === 'bans' ? 'is-active' : ''}" data-player-tab="bans">
+                                    <span>${escapeHtml(t('con.modal.players.tab_bans'))}</span>
+                                    <span class="modal-tab-count">${bans.length}</span>
+                                </button>
+                            </div>
+                            <button type="button" class="ctrl-btn ctrl-btn-sm" id="btnRefreshPlayers">${escapeHtml(t('con.modal.common.refresh'))}</button>
+                        </div>
+                        ${tabBodyHtml}
+                    `,
+                    `<button type="button" class="ctrl-btn" id="btnClosePlayersModal">${escapeHtml(t('con.common.close'))}</button>`,
+                    { wide: true }
+                );
+
+                document.getElementById('btnClosePlayersModal').addEventListener('click', closeModal);
+                document.getElementById('btnRefreshPlayers').addEventListener('click', async () => {
+                    try {
+                        await fetchPlayersData();
+                        renderPlayersModal();
+                        showToast(t('con.modal.players.refreshed'));
+                    } catch (err) {
+                        showToast(err.message);
+                    }
+                });
+
+                modalBody.querySelectorAll('[data-player-tab]').forEach(tabBtn => {
+                    tabBtn.addEventListener('click', () => {
+                        activeTab = tabBtn.getAttribute('data-player-tab');
+                        renderPlayersModal();
+                    });
+                });
+
+                // 踢出玩家
+                modalBody.querySelectorAll('[data-kick-idx]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const p = players[Number(btn.getAttribute('data-kick-idx'))];
+                        if (!p) return;
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/kick`, {
+                                method: 'POST',
+                                body: JSON.stringify({ userid: p.userid, name: p.name })
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.instance) renderInstanceMeta(res.instance);
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.players = res.players || [];
+                            stateData.instance = res.instance || stateData.instance;
+                            showToast(res.message || t('con.modal.players.kicked', { name: p.name }));
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                });
+
+                // 封禁在线玩家
+                modalBody.querySelectorAll('[data-ban-idx]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const p = players[Number(btn.getAttribute('data-ban-idx'))];
+                        if (!p) return;
+                        const form = await promptBanDialog(p);
+                        if (!form) return;
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/ban`, {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    steam_id: form.steam_id,
+                                    minutes: form.minutes,
+                                    reason: form.reason,
+                                    userid: p.userid,
+                                    name: p.name
+                                })
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.instance) renderInstanceMeta(res.instance);
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.players = res.players || [];
+                            stateData.bans = res.bans || stateData.bans;
+                            stateData.instance = res.instance || stateData.instance;
+                            showToast(res.message);
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                });
+
+                // 将在线玩家设为管理员
+                modalBody.querySelectorAll('[data-admin-idx]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const p = players[Number(btn.getAttribute('data-admin-idx'))];
+                        if (!p) return;
+                        const form = await promptAdminDialog(p);
+                        if (!form) return;
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/admin`, {
+                                method: 'POST',
+                                body: JSON.stringify(form)
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.instance) renderInstanceMeta(res.instance);
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.admins = res.admins || stateData.admins;
+                            stateData.players = res.players || stateData.players;
+                            stateData.sm_installed = res.sm_installed ?? stateData.sm_installed;
+                            showToast(res.message);
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                });
+
+                // 移除管理员
+                modalBody.querySelectorAll('[data-remove-admin]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const sid = btn.getAttribute('data-remove-admin');
+                        const ok = await confirmDangerousAction({
+                            title: t('con.modal.players.remove_admin_title'),
+                            htmlText: t('con.modal.players.remove_admin_body', { sid: escapeHtml(sid) }),
+                            confirmText: t('con.modal.players.remove_admin'),
+                            isDanger: true
+                        });
+                        if (!ok) return;
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/admin/remove`, {
+                                method: 'POST',
+                                body: JSON.stringify({ steam_id: sid })
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.admins = res.admins || [];
+                            stateData.players = res.players || stateData.players;
+                            showToast(res.message);
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                });
+
+                // 手动添加管理员
+                const btnQuickAddAdmin = document.getElementById('btnQuickAddAdmin');
+                if (btnQuickAddAdmin) {
+                    btnQuickAddAdmin.addEventListener('click', async () => {
+                        const sid = document.getElementById('quickAdminSteamId').value.trim();
+                        const roleVal = document.getElementById('quickAdminRole').value;
+                        const remark = document.getElementById('quickAdminRemark').value.trim();
+                        if (!sid) {
+                            showToast(t('con.modal.players.err_steamid'));
+                            return;
+                        }
+                        const [immStr, flags] = roleVal.split(':');
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/admin`, {
+                                method: 'POST',
+                                body: JSON.stringify({ steam_id: sid, immunity: Number(immStr) || 99, flags: flags || 'z', remark })
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.admins = res.admins || [];
+                            stateData.players = res.players || stateData.players;
+                            stateData.sm_installed = res.sm_installed ?? stateData.sm_installed;
+                            showToast(res.message);
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                }
+
+                // 解除封禁
+                modalBody.querySelectorAll('[data-unban-sid]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const sid = btn.getAttribute('data-unban-sid');
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/unban`, {
+                                method: 'POST',
+                                body: JSON.stringify({ steam_id: sid })
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.bans = res.bans || [];
+                            showToast(res.message);
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                });
+
+                // 手动添加封禁
+                const btnQuickBan = document.getElementById('btnQuickBan');
+                if (btnQuickBan) {
+                    btnQuickBan.addEventListener('click', async () => {
+                        const sid = document.getElementById('quickBanSteamId').value.trim();
+                        const minutes = parseInt(document.getElementById('quickBanMinutes').value, 10) || 0;
+                        const reason = document.getElementById('quickBanReason').value.trim();
+                        if (!sid) {
+                            showToast(t('con.modal.players.err_steamid'));
+                            return;
+                        }
+                        try {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/ban`, {
+                                method: 'POST',
+                                body: JSON.stringify({ steam_id: sid, minutes, reason })
+                            });
+                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
+                            if (res.instance) renderInstanceMeta(res.instance);
+                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            stateData.players = res.players || stateData.players;
+                            stateData.bans = res.bans || [];
+                            showToast(res.message);
+                            renderPlayersModal();
+                        } catch (err) {
+                            showToast(err.message);
+                        }
+                    });
+                }
+            }
+
+            await fetchPlayersData();
+            renderPlayersModal();
+        },
+
+        // 3. 终端设置
+        terminal() {
+            openModal(
+                t('con.modal.term.title'),
+                `
+                    <div class="modal-field-grid">
+                        <div>
+                            <label class="meta-label" for="prefLiveStream" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.term.stream'))}</label>
+                            ${window.L4D2Select.renderHtml({
+                                id: 'prefLiveStream',
+                                value: termPrefs.liveStream ? 'true' : 'false',
+                                options: [
+                                    { value: 'true', label: t('con.modal.term.enabled') },
+                                    { value: 'false', label: t('con.modal.term.paused') }
+                                ]
+                            })}
+                        </div>
+                        <div>
+                            <label class="meta-label" for="prefInterval" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.term.interval'))}</label>
+                            ${renderNumberInputHtml({
+                                id: 'prefInterval',
+                                min: 2,
+                                max: 30,
+                                step: 1,
+                                value: termPrefs.streamIntervalSec
+                            })}
+                        </div>
+                        <div>
+                            <label class="meta-label" for="prefFontSize" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.term.fontsize'))}</label>
+                            ${window.L4D2Select.renderHtml({
+                                id: 'prefFontSize',
+                                value: String(Number(termPrefs.fontSize) || 13),
+                                options: [12, 13, 14, 15].map(sz => ({ value: String(sz), label: `${sz}px` }))
+                            })}
+                        </div>
+                        <div>
+                            <label class="meta-label" for="prefHeight" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.term.height'))}</label>
+                            ${window.L4D2Select.renderHtml({
+                                id: 'prefHeight',
+                                value: String(Number(termPrefs.viewportHeight) || 400),
+                                options: [340, 400, 480, 560].map(h => ({ value: String(h), label: `${h}px` }))
+                            })}
+                        </div>
+                    </div>
+                `,
+                `
+                    <button type="button" class="ctrl-btn" id="btnCancelTermPrefs">${escapeHtml(t('con.common.cancel'))}</button>
+                    <button type="button" class="command-send-btn" id="btnSaveTermPrefs">${escapeHtml(t('con.modal.term.apply'))}</button>
+                `
+            );
+
+            document.getElementById('btnCancelTermPrefs').addEventListener('click', closeModal);
+            document.getElementById('btnSaveTermPrefs').addEventListener('click', () => {
+                termPrefs = {
+                    ...termPrefs,
+                    liveStream: document.getElementById('prefLiveStream').value === 'true',
+                    streamIntervalSec: Number(document.getElementById('prefInterval').value) || 4,
+                    fontSize: Number(document.getElementById('prefFontSize').value) || 13,
+                    viewportHeight: Number(document.getElementById('prefHeight').value) || 400
+                };
+                applyTerminalPrefs();
+                showToast(t('con.modal.term.saved'));
+                closeModal();
+            });
+        },
+
+        // 4. 计划任务
+        async tasks() {
+            const data = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}`);
+            const tasks = data.instance.tasks || [];
+            const listHtml = tasks.map(taskItem => `
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid var(--border-default);border-radius:8px;margin-bottom:8px;background:var(--bg-secondary);">
+                    <div>
+                        <div style="font-weight:600;font-size:14px;">${escapeHtml(taskItem.name)} <span class="ui-badge ${taskItem.enabled ? 'ui-badge-running' : 'ui-badge-stopped'}">${escapeHtml(taskItem.enabled ? t('con.modal.tasks.on') : t('con.modal.tasks.off'))}</span></div>
+                        <div style="font-size:12px;color:var(--text-secondary);font-family:var(--font-mono);margin-top:3px;">Cron: ${escapeHtml(taskItem.cron)} · ${escapeHtml(taskItem.action)} ${escapeHtml(taskItem.payload || '')}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="ctrl-btn" style="height:30px;padding:0 10px;font-size:12px;" data-toggle-task="${escapeHtml(taskItem.id)}">${escapeHtml(taskItem.enabled ? t('con.modal.tasks.pause') : t('con.modal.tasks.on'))}</button>
+                        <button type="button" class="ctrl-btn ctrl-btn-terminate" style="height:30px;padding:0 10px;font-size:12px;" data-del-task="${escapeHtml(taskItem.id)}">${escapeHtml(t('con.modal.tasks.delete'))}</button>
+                    </div>
+                </div>
+            `).join('') || `<p style="color:var(--text-secondary);text-align:center;">${escapeHtml(t('con.modal.tasks.empty'))}</p>`;
+
+            openModal(
+                t('con.modal.tasks.title'),
+                `
+                    <div style="margin-bottom:16px;">${listHtml}</div>
+                    <div style="border-top:1px solid var(--border-default);padding-top:14px;">
+                        <div style="font-weight:600;font-size:13.5px;margin-bottom:10px;">${escapeHtml(t('con.modal.tasks.add_head'))}</div>
+                        <div class="modal-field-grid">
+                            <input type="text" id="newTaskName" class="modal-input" placeholder="${escapeHtml(t('con.modal.tasks.ph_name'))}">
+                            <input type="text" id="newTaskCron" class="modal-input" placeholder="${escapeHtml(t('con.modal.tasks.ph_cron'))}">
+                            ${window.L4D2Select.renderHtml({
+                                id: 'newTaskAction',
+                                value: 'restart',
+                                options: [
+                                    { value: 'restart', label: t('con.modal.tasks.act_restart') },
+                                    { value: 'command', label: t('con.modal.tasks.act_cmd') }
+                                ]
+                            })}
+                            <input type="text" id="newTaskPayload" class="modal-input" placeholder="${escapeHtml(t('con.modal.tasks.ph_payload'))}">
+                        </div>
+                    </div>
+                `,
+                `
+                    <button type="button" class="ctrl-btn" id="btnCloseTasksModal">${escapeHtml(t('con.common.close'))}</button>
+                    <button type="button" class="command-send-btn" id="btnAddTask">${escapeHtml(t('con.modal.tasks.add_btn'))}</button>
+                `
+            );
+
+            document.getElementById('btnCloseTasksModal').addEventListener('click', closeModal);
+
+            modalBody.querySelectorAll('[data-toggle-task]').forEach(btn => {
+                btn.onclick = async () => {
+                    await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/tasks`, {
+                        method: 'POST',
+                        body: JSON.stringify({ op: 'toggle', id: btn.getAttribute('data-toggle-task') })
+                    });
+                    moduleHandlers.tasks();
+                };
+            });
+            modalBody.querySelectorAll('[data-del-task]').forEach(btn => {
+                btn.onclick = async () => {
+                    await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/tasks`, {
+                        method: 'POST',
+                        body: JSON.stringify({ op: 'delete', id: btn.getAttribute('data-del-task') })
+                    });
+                    moduleHandlers.tasks();
+                };
+            });
+            document.getElementById('btnAddTask').onclick = async () => {
+                const name = document.getElementById('newTaskName').value.trim();
+                const cron = document.getElementById('newTaskCron').value.trim();
+                const action = document.getElementById('newTaskAction').value;
+                const payload = document.getElementById('newTaskPayload').value.trim();
+                if (!name || !cron) return;
+                await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/tasks`, {
+                    method: 'POST',
+                    body: JSON.stringify({ op: 'add', name, cron, action, payload })
+                });
+                moduleHandlers.tasks();
+            };
+        },
+
+        // 5. 切换地图（支持识别三方图名称及切换至具体章节）
+        async maps() {
+            if (!currentInstanceKey) return;
+
+            const mapData = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/maps`);
+            let campaigns = Array.isArray(mapData.campaigns) ? mapData.campaigns : availableCampaigns;
+            availableCampaigns = campaigns;
+            if (Array.isArray(mapData.maps)) {
+                availableMaps = mapData.maps;
+            }
+            if (mapData.instance) {
+                renderInstanceMeta(mapData.instance);
+            }
+
+            const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+            const isRunning = currentInstance?.status === 'running';
+            const currentMap = String(currentInstance?.map || 'c1m1_hotel').trim();
+            const currentMapLow = currentMap.toLowerCase();
+
+            function getChaptersPool(camp, includeAll = false) {
+                if (!camp) return [];
+                if (includeAll && Array.isArray(camp.all_chapters) && camp.all_chapters.length) {
+                    return camp.all_chapters;
+                }
+                return Array.isArray(camp.chapters) ? camp.chapters : [];
+            }
+
+            function findCampaignByMapCode(codeLow) {
+                if (!codeLow) return null;
+                for (const camp of campaigns) {
+                    const pool = camp.all_chapters || camp.chapters || [];
+                    const ch = pool.find(item => String(item.code || '').toLowerCase() === codeLow);
+                    if (ch) return { camp, chapter: ch };
+                }
+                return null;
+            }
+
+            function getCampTitle(camp) {
+                return lang === 'en'
+                    ? (camp.title_en || camp.title_zh || camp.id)
+                    : (camp.title_zh || camp.title_en || camp.id);
+            }
+
+            function getCampSubtitle(camp) {
+                const parts = [];
+                if (lang !== 'en' && camp.title_en && camp.title_en.toLowerCase() !== (camp.title_zh || '').toLowerCase()) {
+                    if (!(camp.title_zh || '').toLowerCase().includes(camp.title_en.toLowerCase())) {
+                        parts.push(camp.title_en);
+                    }
+                }
+                if (!camp.builtin && camp.vpk_file) {
+                    parts.push(camp.vpk_file);
+                }
+                return parts.join(' · ');
+            }
+
+            function getChapterTitle(ch) {
+                const primary = lang === 'en'
+                    ? (ch.title_en || ch.title_zh || ch.code)
+                    : (ch.title_zh || ch.title_en || ch.code);
+                const stripped = stripChapterNumberPrefix(primary, ch.index);
+                if (lang !== 'en' && ch.title_en) {
+                    const strippedEn = stripChapterNumberPrefix(ch.title_en, ch.index);
+                    if (strippedEn && strippedEn.toLowerCase() !== stripped.toLowerCase() && !stripped.toLowerCase().includes(strippedEn.toLowerCase())) {
+                        return `${stripped} (${strippedEn})`;
+                    }
+                }
+                return stripped;
+            }
+
+            function campaignMatchesQuery(camp, qLow) {
+                if (!qLow) return true;
+                const hay = [
+                    camp.title_zh,
+                    camp.title_en,
+                    camp.id,
+                    camp.vpk_file
+                ].filter(Boolean).join(' ').toLowerCase();
+                if (hay.includes(qLow)) return true;
+                const pool = camp.all_chapters || camp.chapters || [];
+                return pool.some(ch => {
+                    const chHay = [ch.code, ch.title_zh, ch.title_en].filter(Boolean).join(' ').toLowerCase();
+                    return chHay.includes(qLow);
+                });
+            }
+
+            const initialMatch = findCampaignByMapCode(currentMapLow);
+            let activeTab = initialMatch && !initialMatch.camp.builtin ? 'third_party' : 'official';
+            let selectedCampaignId = initialMatch
+                ? initialMatch.camp.id
+                : (campaigns.find(c => (activeTab === 'third_party' ? !c.builtin : c.builtin))?.id || campaigns[0]?.id || '');
+            let selectedMapCode = currentMap;
+            let searchQuery = '';
+            let showAllChapters = Boolean(
+                initialMatch
+                && !(initialMatch.camp.chapters || []).some(c => c.code.toLowerCase() === currentMapLow)
+                && (initialMatch.camp.all_chapters || []).some(c => c.code.toLowerCase() === currentMapLow)
+            );
+
+            const curSummary = resolveInstanceMapSummary(currentInstance);
+            const modeBadgeText = currentInstance?.type_badge || '战役模式 (Coop)';
+
+            const RELOAD_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+            const SEARCH_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
+
+            openModal(
+                t('con.modal.maps.title'),
+                `
+                    <div class="map-current-bar">
+                        <div class="map-current-left">
+                            <span style="color:var(--text-secondary);">${escapeHtml(t('con.modal.maps.current_prefix'))}</span>
+                            ${curSummary.known ? `<span class="map-mini-pill ${curSummary.builtin ? 'map-mini-pill--official' : 'map-mini-pill--addon'}">${escapeHtml(curSummary.builtin ? t('con.modal.maps.badge_official') : t('con.modal.maps.badge_third_party'))}</span>` : ''}
+                            <strong style="color:var(--text-primary);">${escapeHtml(curSummary.shortLabel)}</strong>
+                            <code class="map-current-code">${escapeHtml(currentMap)}</code>
+                        </div>
+                        <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span class="ui-badge ui-badge-purple" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(modeBadgeText)}</span>
+                            ${!isRunning ? `<span class="ui-badge ui-badge-stopped" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(t('con.modal.maps.stopped_note'))}</span>` : ''}
+                        </div>
+                    </div>
+
+                    <div class="modal-toolbar">
+                        <div class="modal-tabs" role="tablist" id="mapCategoryTabs"></div>
+                        <div class="modal-toolbar-right" style="flex:1;justify-content:flex-end;">
+                            <div class="map-search-wrap">
+                                <span class="map-search-icon" aria-hidden="true">${SEARCH_SVG}</span>
+                                <input type="text" id="mapSearchInput" class="map-search-input" placeholder="${escapeHtml(t('con.modal.maps.search_ph'))}" autocomplete="off">
+                            </div>
+                            <button type="button" class="ctrl-btn ctrl-btn-sm" id="btnReloadVpkMaps">
+                                ${RELOAD_SVG}
+                                <span id="btnReloadVpkText">${escapeHtml(t('con.modal.maps.reload_vpk'))}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="map-picker-split">
+                        <div class="map-picker-pane">
+                            <div class="map-pane-header" id="mapCampaignPaneHeader"></div>
+                            <div class="map-pane-scroll" id="mapCampaignList" role="listbox"></div>
+                        </div>
+                        <div class="map-picker-pane">
+                            <div class="map-pane-header" id="mapChapterPaneHeader"></div>
+                            <div class="map-pane-scroll" id="mapChapterList" role="listbox"></div>
+                        </div>
+                    </div>
+
+                    <div class="map-target-bar">
+                        <label class="meta-label" for="customMapInput" style="display:block;margin-bottom:6px;font-size:12.5px;">${escapeHtml(t('con.modal.maps.custom_label'))}</label>
+                        <input type="text" id="customMapInput" class="modal-input modal-input-mono" value="${escapeHtml(selectedMapCode)}" placeholder="${escapeHtml(t('con.modal.maps.custom_ph'))}" autocomplete="off">
+                    </div>
+                `,
+                `
+                    <button type="button" class="ctrl-btn" id="btnCancelMapModal">${escapeHtml(t('con.common.cancel'))}</button>
+                    <button type="button" class="command-send-btn" id="btnApplyMap">${escapeHtml(isRunning ? t('con.modal.maps.apply') : t('con.modal.maps.apply_stopped'))}</button>
+                `,
+                { wide: true }
+            );
+
+            const tabsEl = document.getElementById('mapCategoryTabs');
+            const searchInputEl = document.getElementById('mapSearchInput');
+            const btnReloadEl = document.getElementById('btnReloadVpkMaps');
+            const btnReloadTextEl = document.getElementById('btnReloadVpkText');
+            const campHeaderEl = document.getElementById('mapCampaignPaneHeader');
+            const campListEl = document.getElementById('mapCampaignList');
+            const chapHeaderEl = document.getElementById('mapChapterPaneHeader');
+            const chapListEl = document.getElementById('mapChapterList');
+            const customInputEl = document.getElementById('customMapInput');
+            const btnApplyEl = document.getElementById('btnApplyMap');
+
+            function filterCampaignsForTab(tabName, qLow) {
+                return campaigns.filter(camp => {
+                    if (tabName === 'official' && !camp.builtin) return false;
+                    if (tabName === 'third_party' && camp.builtin) return false;
+                    return campaignMatchesQuery(camp, qLow);
+                });
+            }
+
+            function renderTabs() {
+                const qLow = searchQuery.trim().toLowerCase();
+                const offCnt = filterCampaignsForTab('official', qLow).length;
+                const tpCnt = filterCampaignsForTab('third_party', qLow).length;
+                const allCnt = filterCampaignsForTab('all', qLow).length;
+
+                tabsEl.innerHTML = `
+                    <button type="button" class="modal-tab-btn ${activeTab === 'official' ? 'is-active' : ''}" data-map-tab="official">
+                        <span>${escapeHtml(t('con.modal.maps.tab_official'))}</span>
+                        <span class="modal-tab-count">${offCnt}</span>
+                    </button>
+                    <button type="button" class="modal-tab-btn ${activeTab === 'third_party' ? 'is-active' : ''}" data-map-tab="third_party">
+                        <span>${escapeHtml(t('con.modal.maps.tab_third_party'))}</span>
+                        <span class="modal-tab-count">${tpCnt}</span>
+                    </button>
+                    <button type="button" class="modal-tab-btn ${activeTab === 'all' ? 'is-active' : ''}" data-map-tab="all">
+                        <span>${escapeHtml(t('con.modal.maps.tab_all'))}</span>
+                        <span class="modal-tab-count">${allCnt}</span>
+                    </button>
+                `;
+
+                tabsEl.querySelectorAll('[data-map-tab]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        activeTab = btn.getAttribute('data-map-tab');
+                        const filtered = filterCampaignsForTab(activeTab, searchQuery.trim().toLowerCase());
+                        if (filtered.length && !filtered.some(c => c.id === selectedCampaignId)) {
+                            selectCampaign(filtered[0], true);
+                        } else {
+                            renderPickerLists();
+                        }
+                    });
+                });
+            }
+
+            function selectCampaign(camp, syncInput = true) {
+                if (!camp) return;
+                selectedCampaignId = camp.id;
+                const chapters = getChaptersPool(camp, showAllChapters);
+                const qLow = searchQuery.trim().toLowerCase();
+
+                let targetChapter = null;
+                if (qLow) {
+                    targetChapter = chapters.find(ch =>
+                        [ch.code, ch.title_zh, ch.title_en].filter(Boolean).join(' ').toLowerCase().includes(qLow)
+                    );
+                }
+                if (!targetChapter) {
+                    targetChapter = chapters.find(ch => ch.code.toLowerCase() === currentMapLow) || chapters[0];
+                }
+                if (targetChapter && syncInput) {
+                    selectedMapCode = targetChapter.code;
+                    customInputEl.value = targetChapter.code;
+                }
+                renderPickerLists();
+            }
+
+            function renderChaptersPane(selectedCamp) {
+                if (!selectedCamp) {
+                    chapHeaderEl.innerHTML = `<span class="map-pane-header-title">${escapeHtml(t('con.modal.maps.col_chapters'))}</span>`;
+                    chapListEl.innerHTML = `
+                        <div class="map-empty-box">
+                            <span>${escapeHtml(t('con.modal.maps.select_campaign_first'))}</span>
+                        </div>
+                    `;
+                    return;
+                }
+
+                const hasExtraChapters = Array.isArray(selectedCamp.all_chapters)
+                    && Array.isArray(selectedCamp.chapters)
+                    && selectedCamp.all_chapters.length > selectedCamp.chapters.length;
+                const chapters = getChaptersPool(selectedCamp, showAllChapters);
+                const campTitle = getCampTitle(selectedCamp);
+
+                chapHeaderEl.innerHTML = `
+                    <span class="map-pane-header-title" title="${escapeHtml(campTitle)}">${escapeHtml(campTitle)} · ${escapeHtml(t('con.modal.maps.col_chapters'))} (${chapters.length})</span>
+                    ${hasExtraChapters ? `
+                        <label class="modal-inline-check" style="font-size:11.5px;flex-shrink:0;">
+                            <input type="checkbox" id="chkShowAllChapters" ${showAllChapters ? 'checked' : ''}>
+                            <span>${escapeHtml(t('con.modal.maps.show_all_chapters'))}</span>
+                        </label>
+                    ` : ''}
+                `;
+
+                const chkAllEl = document.getElementById('chkShowAllChapters');
+                if (chkAllEl) {
+                    chkAllEl.addEventListener('change', () => {
+                        showAllChapters = chkAllEl.checked;
+                        renderChaptersPane(selectedCamp);
+                    });
+                }
+
+                const selCodeLow = String(selectedMapCode || '').trim().toLowerCase();
+                chapListEl.innerHTML = chapters.map(ch => {
+                    const isSelected = ch.code.toLowerCase() === selCodeLow;
+                    const isCurrent = ch.code.toLowerCase() === currentMapLow;
+                    const chTitle = getChapterTitle(ch);
+                    return `
+                        <button type="button" class="map-chapter-item ${isSelected ? 'active' : ''}" data-chapter-code="${escapeHtml(ch.code)}" role="option" aria-selected="${isSelected ? 'true' : 'false'}">
+                            <div class="map-chapter-left">
+                                <span class="map-chapter-idx">${escapeHtml(ch.index)}</span>
+                                <div class="map-chapter-texts">
+                                    <div class="map-chapter-name-row">
+                                        <span class="map-chapter-name">${escapeHtml(chTitle)}</span>
+                                        ${ch.is_finale ? `<span class="map-mini-pill map-mini-pill--finale">${escapeHtml(t('con.modal.maps.badge_finale'))}</span>` : ''}
+                                        ${isCurrent ? `<span class="map-mini-pill map-mini-pill--current">${escapeHtml(t('con.modal.maps.badge_current'))}</span>` : ''}
+                                    </div>
+                                    <span class="map-chapter-code">${escapeHtml(t('con.modal.maps.chapter_num', { num: ch.index }))} · ${escapeHtml(ch.code)}</span>
+                                </div>
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+
+                chapListEl.querySelectorAll('[data-chapter-code]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const code = btn.getAttribute('data-chapter-code');
+                        selectedMapCode = code;
+                        customInputEl.value = code;
+                        chapListEl.querySelectorAll('[data-chapter-code]').forEach(el => {
+                            const match = el.getAttribute('data-chapter-code') === code;
+                            el.classList.toggle('active', match);
+                            el.setAttribute('aria-selected', match ? 'true' : 'false');
+                        });
+                    });
+                });
+            }
+
+            function renderPickerLists() {
+                renderTabs();
+                const qLow = searchQuery.trim().toLowerCase();
+                const visibleCampaigns = filterCampaignsForTab(activeTab, qLow);
+                const totalThirdParty = campaigns.filter(c => !c.builtin).length;
+
+                campHeaderEl.innerHTML = `
+                    <span class="map-pane-header-title">${escapeHtml(t('con.modal.maps.col_campaigns'))}</span>
+                    <span>${visibleCampaigns.length}</span>
+                `;
+
+                if (!visibleCampaigns.length) {
+                    if (activeTab === 'third_party' && totalThirdParty === 0 && !qLow) {
+                        campListEl.innerHTML = `
+                            <div class="map-empty-box">
+                                <div class="map-empty-box-title">${escapeHtml(t('con.modal.maps.empty_third_party_title'))}</div>
+                                <div>${escapeHtml(t('con.modal.maps.empty_third_party_desc'))}</div>
+                                <a href="/files" class="ctrl-btn ctrl-btn-sm ctrl-btn-primary-soft" style="text-decoration:none;margin-top:4px;">${escapeHtml(t('con.modal.maps.open_fm'))}</a>
+                            </div>
+                        `;
+                    } else {
+                        const allMatches = qLow ? filterCampaignsForTab('all', qLow).length : 0;
+                        campListEl.innerHTML = `
+                            <div class="map-empty-box">
+                                <div>${escapeHtml(t('con.modal.maps.empty_search'))}</div>
+                                ${allMatches > 0 ? `<button type="button" class="ctrl-btn ctrl-btn-sm ctrl-btn-primary-soft" id="btnSwitchAllTabMatches">${escapeHtml(t('con.modal.maps.other_tab_matches', { count: allMatches }))}</button>` : ''}
+                            </div>
+                        `;
+                        const switchAllBtn = document.getElementById('btnSwitchAllTabMatches');
+                        if (switchAllBtn) {
+                            switchAllBtn.addEventListener('click', () => {
+                                activeTab = 'all';
+                                const allFiltered = filterCampaignsForTab('all', qLow);
+                                if (allFiltered.length) {
+                                    selectCampaign(allFiltered[0], true);
+                                } else {
+                                    renderPickerLists();
+                                }
+                            });
+                        }
+                    }
+                    renderChaptersPane(null);
+                    return;
+                }
+
+                let activeCamp = visibleCampaigns.find(c => c.id === selectedCampaignId);
+                if (!activeCamp) {
+                    activeCamp = visibleCampaigns[0];
+                    selectedCampaignId = activeCamp.id;
+                }
+
+                campListEl.innerHTML = visibleCampaigns.map(camp => {
+                    const isSelected = camp.id === selectedCampaignId;
+                    const pool = camp.all_chapters || camp.chapters || [];
+                    const hasCurrent = pool.some(ch => ch.code.toLowerCase() === currentMapLow);
+                    const chCount = getChaptersPool(camp, showAllChapters).length;
+                    const titleText = getCampTitle(camp);
+                    const subText = getCampSubtitle(camp);
+
+                    return `
+                        <button type="button" class="map-campaign-item ${isSelected ? 'active' : ''}" data-camp-id="${escapeHtml(camp.id)}" role="option" aria-selected="${isSelected ? 'true' : 'false'}">
+                            <div class="map-campaign-main">
+                                <div class="map-campaign-title-row">
+                                    ${activeTab === 'all' ? `<span class="map-mini-pill ${camp.builtin ? 'map-mini-pill--official' : 'map-mini-pill--addon'}">${escapeHtml(camp.builtin ? t('con.modal.maps.badge_official') : t('con.modal.maps.badge_third_party'))}</span>` : ''}
+                                    <span class="map-campaign-title" title="${escapeHtml(titleText)}">${escapeHtml(titleText)}</span>
+                                </div>
+                                ${subText || !camp.mode_matched ? `
+                                    <div class="map-campaign-sub" title="${escapeHtml(subText)}">
+                                        ${subText ? `<span>${escapeHtml(subText)}</span>` : ''}
+                                        ${!camp.mode_matched ? `<span class="map-mini-pill map-mini-pill--official">${escapeHtml(t('con.modal.maps.badge_fallback_mode'))}</span>` : ''}
+                                    </div>
+                                ` : ''}
+                            </div>
+                            <div class="map-campaign-right">
+                                ${hasCurrent ? `<span class="map-mini-pill map-mini-pill--current">${escapeHtml(t('con.modal.maps.badge_current'))}</span>` : ''}
+                                <span class="map-mini-pill map-mini-pill--count">${escapeHtml(t('con.modal.maps.chapter_count', { count: chCount }))}</span>
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+
+                campListEl.querySelectorAll('[data-camp-id]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const cid = btn.getAttribute('data-camp-id');
+                        const target = visibleCampaigns.find(c => c.id === cid);
+                        if (target) {
+                            selectCampaign(target, true);
+                        }
+                    });
+                });
+
+                renderChaptersPane(activeCamp);
+            }
+
+            async function submitMapSwitch() {
+                const mapCode = customInputEl.value.trim();
+                if (!mapCode) return;
+                btnApplyEl.disabled = true;
+                try {
+                    const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/maps/switch`, {
+                        method: 'POST',
+                        body: JSON.stringify({ map: mapCode, offset: currentLogOffset })
+                    });
+                    if (typeof res.log_offset === 'number') {
+                        currentLogOffset = res.log_offset;
+                    }
+                    if (res.instance) renderInstanceMeta(res.instance);
+                    if (res.new_logs && res.new_logs.length) {
+                        appendLogLines(res.new_logs, true);
+                    }
+                    await loadInstanceList();
+                    showToast(res.message);
+                    closeModal();
+                } catch (err) {
+                    showToast(err.message);
+                } finally {
+                    btnApplyEl.disabled = false;
+                }
+            }
+
+            let isImeComposing = false;
+            searchInputEl.addEventListener('compositionstart', () => { isImeComposing = true; });
+            searchInputEl.addEventListener('compositionend', () => {
+                isImeComposing = false;
+                searchQuery = searchInputEl.value;
+                const qLow = searchQuery.trim().toLowerCase();
+                const filtered = filterCampaignsForTab(activeTab, qLow);
+                if (filtered.length) {
+                    const keepCur = filtered.find(c => c.id === selectedCampaignId) || filtered[0];
+                    selectCampaign(keepCur, Boolean(qLow));
+                } else {
+                    renderPickerLists();
+                }
+            });
+            searchInputEl.addEventListener('input', () => {
+                if (isImeComposing) return;
+                searchQuery = searchInputEl.value;
+                const qLow = searchQuery.trim().toLowerCase();
+                const filtered = filterCampaignsForTab(activeTab, qLow);
+                if (filtered.length) {
+                    const keepCur = filtered.find(c => c.id === selectedCampaignId) || filtered[0];
+                    selectCampaign(keepCur, Boolean(qLow));
+                } else {
+                    renderPickerLists();
+                }
+            });
+
+            customInputEl.addEventListener('input', () => {
+                selectedMapCode = customInputEl.value.trim();
+                const matched = findCampaignByMapCode(selectedMapCode.toLowerCase());
+                if (matched) {
+                    const targetTab = matched.camp.builtin ? 'official' : 'third_party';
+                    if (activeTab !== 'all' && activeTab !== targetTab) {
+                        activeTab = targetTab;
+                    }
+                    selectedCampaignId = matched.camp.id;
+                }
+                renderPickerLists();
+            });
+
+            customInputEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    submitMapSwitch();
+                }
+            });
+
+            btnReloadEl.addEventListener('click', async () => {
+                btnReloadEl.disabled = true;
+                btnReloadTextEl.textContent = t('con.modal.maps.reloading');
+                try {
+                    const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/maps/reload`, {
+                        method: 'POST',
+                        body: JSON.stringify({ offset: currentLogOffset })
+                    });
+                    if (typeof res.log_offset === 'number') {
+                        currentLogOffset = res.log_offset;
+                    }
+                    if (res.new_logs && res.new_logs.length) {
+                        appendLogLines(res.new_logs, true);
+                    }
+                    if (Array.isArray(res.campaigns)) {
+                        campaigns = res.campaigns;
+                        availableCampaigns = res.campaigns;
+                    }
+                    if (Array.isArray(res.maps)) {
+                        availableMaps = res.maps;
+                    }
+                    if (res.instance) {
+                        renderInstanceMeta(res.instance);
+                    }
+                    // 若刷新出了三方图且用户点击了重载，自动确保选中合法战役
+                    const curFiltered = filterCampaignsForTab(activeTab, searchQuery.trim().toLowerCase());
+                    if (curFiltered.length && !curFiltered.some(c => c.id === selectedCampaignId)) {
+                        selectedCampaignId = curFiltered[0].id;
+                    }
+                    renderPickerLists();
+                    showToast(res.message);
+                } catch (err) {
+                    showToast(err.message);
+                } finally {
+                    btnReloadEl.disabled = false;
+                    btnReloadTextEl.textContent = t('con.modal.maps.reload_vpk');
+                }
+            });
+
+            document.getElementById('btnCancelMapModal').addEventListener('click', closeModal);
+            btnApplyEl.addEventListener('click', submitMapSwitch);
+
+            renderPickerLists();
+            queueMicrotask(() => {
+                campListEl.querySelector('.map-campaign-item.active')?.scrollIntoView({ block: 'nearest' });
+                chapListEl.querySelector('.map-chapter-item.active')?.scrollIntoView({ block: 'nearest' });
+            });
+        },
+
+        // 6. 实例设置
+        settings() {
+            if (!currentInstance) return;
+            const currentGamemode = (currentInstance.gamemode || 'coop').trim().toLowerCase();
+            const isPresetMode = availableModePresets.some(p => (p.code || p.value).toLowerCase() === currentGamemode);
+            const selectedModeValue = isPresetMode ? currentGamemode : '__custom__';
+
+            const unlimitedNow = isUnlimitedExpires(currentInstance.expires_at);
+            const pickerVal = unlimitedNow
+                ? defaultFutureDatetimeLocal(30)
+                : (toDatetimeLocalValue(currentInstance.expires_at) || defaultFutureDatetimeLocal(30));
+
+            openModal(
+                t('con.modal.settings.title'),
+                `
+                    <div class="modal-field-grid">
+                        <div>
+                            <label class="meta-label" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.name'))}</label>
+                            <input type="text" id="setInstName" class="modal-input" value="${escapeHtml(currentInstance.name)}">
+                        </div>
+                        <div>
+                            <label class="meta-label" for="setInstModeSelect" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.type'))}</label>
+                            ${window.L4D2Select.renderHtml({
+                                id: 'setInstModeSelect',
+                                value: selectedModeValue,
+                                options: [
+                                    ...availableModePresets.map(p => ({
+                                        value: p.code || p.value,
+                                        label: getPresetModeLabel(p)
+                                    })),
+                                    { value: '__custom__', label: t('con.modal.settings.mode_custom') }
+                                ]
+                            })}
+                            <input
+                                type="text"
+                                id="setInstModeCustom"
+                                class="modal-input"
+                                style="margin-top:8px;${selectedModeValue === '__custom__' ? '' : 'display:none;'}"
+                                value="${escapeHtml(selectedModeValue === '__custom__' ? currentGamemode : '')}"
+                                placeholder="${escapeHtml(t('con.modal.settings.mode_custom_ph'))}"
+                            >
+                        </div>
+                        <div>
+                            <label class="meta-label" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.port'))}</label>
+                            <input type="text" id="setInstPort" class="modal-input" value="${escapeHtml(currentInstance.port)}">
+                        </div>
+                        <div>
+                            <label class="meta-label" for="setInstMaxPlayers" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.maxp'))}</label>
+                            ${renderNumberInputHtml({
+                                id: 'setInstMaxPlayers',
+                                min: 1,
+                                max: 32,
+                                step: 1,
+                                value: currentInstance.maxplayers
+                            })}
+                        </div>
+                        <div>
+                            <label class="meta-label" for="setInstEncoding" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.encoding'))}</label>
+                            ${window.L4D2Select.renderHtml({
+                                id: 'setInstEncoding',
+                                value: currentInstance.io_encoding || 'UTF-8 / UTF-8',
+                                options: [
+                                    { value: 'UTF-8 / UTF-8', label: 'UTF-8 / UTF-8' },
+                                    { value: 'GBK / UTF-8', label: 'GBK / UTF-8' }
+                                ]
+                            })}
+                        </div>
+                        <div>
+                            <div class="modal-field-head">
+                                <label class="meta-label" for="setInstExpiresPicker">${escapeHtml(t('con.modal.settings.expires'))}</label>
+                                <label class="modal-inline-check">
+                                    <input type="checkbox" id="setInstExpiresUnlimited" ${unlimitedNow ? 'checked' : ''}>
+                                    <span>${escapeHtml(t('con.meta.unlimited'))}</span>
+                                </label>
+                            </div>
+                            <input
+                                type="datetime-local"
+                                id="setInstExpiresPicker"
+                                class="modal-input"
+                                step="1"
+                                value="${escapeHtml(pickerVal)}"
+                                ${unlimitedNow ? 'disabled' : ''}
+                            >
+                        </div>
+                    </div>
+                    <div style="margin-top:14px;">
+                        <label class="meta-label" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.hostname'))}</label>
+                        <input type="text" id="setInstHostname" class="modal-input" value="${escapeHtml(currentInstance.hostname)}">
+                    </div>
+                    <div style="margin-top:14px;">
+                        <label class="meta-label" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.extra_params'))}</label>
+                        <input
+                            type="text"
+                            id="setInstExtraParams"
+                            class="modal-input"
+                            value="${escapeHtml(currentInstance.extra_params || '')}"
+                            placeholder="${escapeHtml(t('con.modal.settings.extra_params_ph'))}"
+                        >
+                    </div>
+                `,
+                `
+                    <button type="button" class="ctrl-btn" id="btnCancelInstSettings">${escapeHtml(t('con.common.cancel'))}</button>
+                    <button type="button" class="command-send-btn" id="btnSaveInstSettings">${escapeHtml(t('con.modal.settings.save'))}</button>
+                `
+            );
+
+            const modeSelectEl = document.getElementById('setInstModeSelect');
+            const modeCustomEl = document.getElementById('setInstModeCustom');
+            const expUnlimitedEl = document.getElementById('setInstExpiresUnlimited');
+            const expPickerEl = document.getElementById('setInstExpiresPicker');
+
+            modeSelectEl.addEventListener('change', () => {
+                const isCustom = modeSelectEl.value === '__custom__';
+                modeCustomEl.style.display = isCustom ? 'block' : 'none';
+                if (isCustom) modeCustomEl.focus();
+            });
+
+            expUnlimitedEl.addEventListener('change', () => {
+                const isUnlimited = expUnlimitedEl.checked;
+                expPickerEl.disabled = isUnlimited;
+                if (!isUnlimited) {
+                    if (!expPickerEl.value) expPickerEl.value = defaultFutureDatetimeLocal(30);
+                    expPickerEl.focus();
+                }
+            });
+
+            document.getElementById('btnCancelInstSettings').addEventListener('click', closeModal);
+            document.getElementById('btnSaveInstSettings').addEventListener('click', async () => {
+                const resolvedGamemode = modeSelectEl.value === '__custom__'
+                    ? modeCustomEl.value.trim()
+                    : modeSelectEl.value;
+                if (!resolvedGamemode) {
+                    showToast(t('con.modal.settings.mode_required'));
+                    return;
+                }
+                const resolvedExpires = expUnlimitedEl.checked
+                    ? '永久有效'
+                    : fromDatetimeLocalValue(expPickerEl.value);
+
+                const payload = {
+                    name: document.getElementById('setInstName').value.trim(),
+                    gamemode: resolvedGamemode,
+                    port: document.getElementById('setInstPort').value.trim(),
+                    maxplayers: document.getElementById('setInstMaxPlayers').value.trim(),
+                    io_encoding: document.getElementById('setInstEncoding').value,
+                    expires_at: resolvedExpires,
+                    hostname: document.getElementById('setInstHostname').value.trim(),
+                    extra_params: document.getElementById('setInstExtraParams').value.trim()
+                };
+                try {
+                    const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/settings`, {
+                        method: 'PUT',
+                        body: JSON.stringify(payload)
+                    });
+                    if (typeof res.log_offset === 'number') {
+                        currentLogOffset = res.log_offset;
+                    }
+                    renderInstanceMeta(res.instance);
+                    appendLogLines(res.new_logs || [], true);
+                    await loadInstanceList();
+                    showToast(res.message);
+                    closeModal();
+                } catch (err) {
+                    showToast(err.message);
+                }
+            });
+        }
+    };
+
+    // 绑定 6 个管理卡片点击事件（统一异常提示，避免异步失败静默无响应）
+    document.querySelectorAll('.manage-tile').forEach(tile => {
+        tile.addEventListener('click', () => {
+            const mod = tile.getAttribute('data-module');
+            if (!moduleHandlers[mod]) return;
+            Promise.resolve(moduleHandlers[mod]()).catch(err => {
+                showToast(err?.message || String(err));
+            });
+        });
+    });
+
+    // 绑定控制栏按钮与终端工具条
+    btnPowerToggle.addEventListener('click', () => {
+        const nextOp = btnPowerToggle.getAttribute('data-power-action') || 'start';
+        triggerPowerAction(nextOp);
+    });
+    btnRestart.addEventListener('click', () => triggerPowerAction('restart'));
+    btnTerminate.addEventListener('click', () => triggerPowerAction('terminate'));
+
+    btnToggleStream.addEventListener('click', () => {
+        termPrefs.liveStream = !termPrefs.liveStream;
+        applyTerminalPrefs();
+        showToast(termPrefs.liveStream ? t('con.term.stream_on') : t('con.term.stream_off'));
+    });
+
+    document.getElementById('btnClearTerminal').addEventListener('click', () => {
+        viewportEl.innerHTML = '';
+        showToast(t('con.term.cleared'));
+    });
+
+    document.getElementById('btnDownloadLog').addEventListener('click', () => {
+        const text = Array.from(viewportEl.querySelectorAll('.log-line')).map(el => el.textContent).join('\n');
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `console_${currentInstanceKey}_${Date.now()}.log`;
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+
+    viewportEl.addEventListener('scroll', () => {
+        if (isNearBottom()) scrollPillEl.classList.remove('visible');
+    });
+    scrollPillEl.addEventListener('click', () => scrollToBottom(true));
+
+    // 多语言切换时即时刷新动态状态文案
+    window.addEventListener('l4d2:langchange', () => {
+        syncStreamButtonText();
+        if (currentInstance) renderInstanceMeta(currentInstance);
+        renderSelectorMenu();
+    });
+
+    // 初始化启动
+    if (window.feather) feather.replace();
+    applyTerminalPrefs();
+    loadInstanceConsole(currentInstanceKey).catch(err => {
+        appendLogLines([`[ERROR] ${err.message}`], true);
+    });
+})();
+</script>
+</body>
+</html>

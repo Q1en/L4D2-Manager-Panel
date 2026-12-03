@@ -1,0 +1,19 @@
+<script>
+(function () {
+    try {
+        var savedMode = localStorage.getItem('l4d2_nav_mode');
+        var mode = savedMode === 'navbar' ? 'navbar' : 'dashboard';
+        document.documentElement.setAttribute('data-nav-mode', mode);
+        var savedLang = localStorage.getItem('l4d2_lang');
+        document.documentElement.setAttribute('lang', savedLang === 'en' ? 'en' : 'zh-CN');
+    } catch (e) {
+        document.documentElement.setAttribute('data-nav-mode', 'dashboard');
+        document.documentElement.setAttribute('lang', 'zh-CN');
+    }
+})();
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='navigation.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='custom_select.css') }}">
+<script src="{{ url_for('static', filename='custom_select.js') }}"></script>
+<script src="{{ url_for('static', filename='i18n.js') }}" defer></script>
+<script src="{{ url_for('static', filename='navigation.js') }}" defer></script>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统设置 - L4D2 管理面板</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% include '_head_nav.html' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">
+    <script src="{{ url_for('static', filename='settings.js') }}" defer></script>
+</head>
+<body>
+
+    {% with active_page='settings' %}{% include '_global_navbar.html' %}{% endwith %}
+
+    <div class="main-container">
+        <!-- Dashboard 卡片模式下显示页头：左上角保留「返回仪表盘」闭环入口，右侧保留激活态齿轮与低权重退出 -->
+        <header class="page-header settings-page-header">
+            <div class="settings-header-left">
+                <a href="/" class="btn btn-secondary settings-back-btn">
+                    <i data-feather="arrow-left" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.back_dashboard">返回仪表盘</span>
+                </a>
+                <span class="settings-header-divider" aria-hidden="true"></span>
+                <h1 data-i18n="page.settings">系统设置</h1>
+            </div>
+
+            <div class="page-header-actions">
+                {% with active_page='settings', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
+                <a href="/logout" class="btn btn-logout-subtle">
+                    <i data-feather="log-out" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.logout">退出登录</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- 双栏模块化设置工作区：左侧分组 Tab + 右侧独立内容卡片 -->
+        <div class="settings-workspace">
+            <aside class="settings-sidebar" aria-label="设置分组导航">
+                <div class="settings-sidebar-caption" data-i18n="set.sidebar_caption">设置分组</div>
+                <nav id="settingsTabNav" class="settings-tab-list" role="tablist" aria-orientation="vertical"></nav>
+            </aside>
+
+            <section id="settingsContentPanel" class="settings-content-card" role="tabpanel" aria-labelledby="settingsPanelTitle">
+                <div class="settings-panel-header">
+                    <h2 id="settingsPanelTitle" class="settings-panel-title">界面与导航</h2>
+                    <p id="settingsPanelDesc" class="settings-panel-desc">自定义管理面板的全局导航结构与界面交互偏好。</p>
+                </div>
+
+                <div id="settingsPanelBody" class="settings-panel-body"></div>
+            </section>
+        </div>
+    </div>
+
+</body>
+</html>

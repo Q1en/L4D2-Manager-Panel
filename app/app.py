@@ -4,8 +4,12 @@ import subprocess
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, Response
 from logger import logger
+from console_routes import console_bp
+from settings_routes import settings_bp
 
 app = Flask(__name__)
+app.register_blueprint(console_bp)
+app.register_blueprint(settings_bp)
 
 # --- 配置 ---
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', os.urandom(24))
@@ -339,12 +343,10 @@ def api_upload_file():
         if '..' in file.filename:
             continue
 
-        # 分割路径，并确保每一部分都不是空字符串
         parts = file.filename.split('/')
         if any(not part for part in parts):
             continue
 
-        # 安全地拼接路径
         safe_relative_path = os.path.join(*parts)
         destination_path = os.path.join(base_dir, current_path, safe_relative_path)
 
