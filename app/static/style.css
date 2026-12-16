@@ -813,6 +813,47 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     flex-wrap: wrap;
 }
 
+.section-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.section-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.inst-create-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 7px;
+    border: none;
+    background-color: var(--text-primary);
+    color: #FFFFFF;
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    transition: background-color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+
+.inst-create-btn:hover {
+    background-color: var(--brand-accent);
+    box-shadow: 0 3px 10px rgba(0, 122, 255, 0.22);
+}
+
+.inst-create-btn:active {
+    transform: scale(0.97);
+}
+
 .section-title {
     margin: 0;
     font-size: 17px;
@@ -872,13 +913,24 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 
 .inst-empty-state {
     grid-column: 1 / -1;
-    padding: var(--space-5) var(--space-4);
+    padding: 32px var(--space-4);
     text-align: center;
     color: var(--text-secondary);
     background: #FFFFFF;
     border: 1px dashed #D9D9D9;
     border-radius: var(--border-radius-md);
     font-size: 13.5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+}
+
+.inst-empty-text {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-secondary);
 }
 
 /* 1. 极简纯白卡片容器 */
@@ -1154,16 +1206,19 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 /* 仪表盘快捷配置弹窗表单样式 */
 .inst-swal-form {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     text-align: left;
     margin-top: 8px;
+    width: 100%;
+    box-sizing: border-box;
 }
 
 .inst-swal-field {
     display: flex;
     flex-direction: column;
     gap: 5px;
+    min-width: 0;
 }
 
 .inst-swal-field--full {
@@ -1176,9 +1231,10 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     color: #595959;
 }
 
-.inst-swal-field input,
+.inst-swal-field input:not(.l4d2-number-input):not([type="checkbox"]),
 .inst-swal-field select {
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
     padding: 8px 10px;
     border: 1px solid #D9D9D9;
@@ -1196,14 +1252,14 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.inst-swal-field input:disabled,
+.inst-swal-field input:not(.l4d2-number-input):not([type="checkbox"]):disabled,
 .inst-swal-field select:disabled {
     background: #F3F4F6;
     color: #6B7280;
     cursor: not-allowed;
 }
 
-.inst-swal-field input:focus,
+.inst-swal-field input:not(.l4d2-number-input):not([type="checkbox"]):focus,
 .inst-swal-field select:focus {
     outline: none;
     border-color: #1677FF;
@@ -1215,6 +1271,16 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+}
+
+.inst-swal-opt-tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: #9CA3AF;
+    background: #F3F4F6;
+    padding: 1px 6px;
+    border-radius: 4px;
+    line-height: 1.4;
 }
 
 .inst-swal-check {

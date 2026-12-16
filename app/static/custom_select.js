@@ -475,6 +475,73 @@
         activeInstance._positionMenu();
     }, true);
 
+    function renderNumberHtml({ id = '', value = '', min = '', max = '', step = '1', placeholder = '', className = '', wrapperId = '', wrapperStyle = '' } = {}) {
+        const attrs = [
+            id ? `id="${escapeHtml(id)}"` : '',
+            'type="number"',
+            'class="l4d2-number-input"',
+            min !== '' && min !== undefined && min !== null ? `min="${escapeHtml(min)}"` : '',
+            max !== '' && max !== undefined && max !== null ? `max="${escapeHtml(max)}"` : '',
+            step !== '' && step !== undefined && step !== null ? `step="${escapeHtml(step)}"` : '',
+            value !== '' && value !== undefined && value !== null ? `value="${escapeHtml(value)}"` : '',
+            placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''
+        ].filter(Boolean).join(' ');
+        const wrapIdAttr = wrapperId ? ` id="${escapeHtml(wrapperId)}"` : '';
+        const wrapCls = ['l4d2-number-field', className].filter(Boolean).join(' ');
+        const wrapStyleAttr = wrapperStyle ? ` style="${escapeHtml(wrapperStyle)}"` : '';
+        return `
+            <div${wrapIdAttr} class="${escapeHtml(wrapCls)}"${wrapStyleAttr}>
+                <input ${attrs}>
+                <div class="l4d2-number-steppers" aria-hidden="true">
+                    <button type="button" class="l4d2-number-step" data-step="up" tabindex="-1">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                    </button>
+                    <button type="button" class="l4d2-number-step" data-step="down" tabindex="-1">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                </div>
+            </div>
+        `.trim();
+    }
+
+    document.addEventListener('click', (e) => {
+        const stepBtn = e.target.closest('.l4d2-number-field .l4d2-number-step');
+        if (!stepBtn || stepBtn.disabled) return;
+        const field = stepBtn.closest('.l4d2-number-field');
+        const input = field ? field.querySelector('input[type="number"]') : null;
+        if (!input || input.disabled) return;
+
+        const step = input.step && input.step !== 'any' ? Number(input.step) : 1;
+        const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
+        const hasMin = input.min !== '';
+        const hasMax = input.max !== '';
+        const min = hasMin ? Number(input.min) : -Infinity;
+        const max = hasMax ? Number(input.max) : Infinity;
+
+        const parsed = parseFloat(input.value);
+        const dir = stepBtn.dataset.step === 'up' ? 1 : -1;
+        let next;
+        if (!Number.isFinite(parsed)) {
+            next = dir > 0 ? (hasMin ? min : safeStep) : (hasMin ? min : 0);
+        } else {
+            next = parsed + dir * safeStep;
+        }
+        if (hasMin && next < min) next = min;
+        if (hasMax && next > max) next = max;
+
+        const nextStr = String(next);
+        if (input.value !== nextStr) {
+            input.value = nextStr;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        input.focus();
+    });
+
+    window.L4D2Number = {
+        renderHtml: renderNumberHtml
+    };
+
     window.L4D2Select = {
         initElement,
         initAll,

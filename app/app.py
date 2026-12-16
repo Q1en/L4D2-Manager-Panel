@@ -4,7 +4,7 @@ import subprocess
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, Response
 from logger import logger
-from console_routes import console_bp
+from console_routes import console_bp, get_instance_launch_env, get_legacy_instances_dict
 from settings_routes import settings_bp
 
 app = Flask(__name__)
@@ -12,16 +12,17 @@ app.register_blueprint(console_bp)
 app.register_blueprint(settings_bp)
 
 # --- 配置 ---
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', os.urandom(24))
 PANEL_USER = os.getenv('PANEL_USER', 'admin')
 PANEL_PASSWORD = os.getenv('PANEL_PASSWORD', 'password')
-SCRIPT_PATH = './L4D2_Manager_API.sh'
-SERVER_ROOT = '/home/steam/l4d2server'
-PLUGIN_SOURCE_DIR = '/app/Available_Plugins'
-INSTALLER_DIR = '/app/SourceMod_Installers'
+SCRIPT_PATH = os.path.join(BASE_DIR, 'L4D2_Manager_API.sh')
+SERVER_ROOT = os.getenv('SERVER_ROOT', '/home/steam/l4d2server')
+PLUGIN_SOURCE_DIR = os.path.join(BASE_DIR, 'Available_Plugins')
+INSTALLER_DIR = os.path.join(BASE_DIR, 'SourceMod_Installers')
 
 # --- 辅助函数：运行脚本 ---
-def run_script(args, payload_stdin=None):
+def run_script(args, payload_stdin=None, extra_env=None):
     command = ['bash', SCRIPT_PATH] + args
     logger.log_script_execution(args, True, f"Executing command: {' '.join(command)}")
 
@@ -30,6 +31,9 @@ def run_script(args, payload_stdin=None):
             raise FileNotFoundError(f"脚本文件不存在: {SCRIPT_PATH}")
 
         process_input = str(payload_stdin) if payload_stdin is not None else None
+        env = os.environ.copy()
+        if extra_env:
+            env.update({k: str(v) for k, v in extra_env.items() if v is not None})
 
         result = subprocess.run(
             command,
@@ -37,7 +41,8 @@ def run_script(args, payload_stdin=None):
             text=True,
             encoding='utf-8',
             errors='replace',
-            input=process_input
+            input=process_input,
+            env=env
         )
 
         if result.returncode != 0:
@@ -124,13 +129,10 @@ def api_get_status():
 @login_required
 def api_get_instances():
     logger.log_api_call('/api/instances', 'GET')
-    result = run_script(['get_instances'])
-    if not result['success']:
-        return jsonify({"success": False, "error": result['message']}), 500
     try:
-        return jsonify(json.loads(result['output']))
-    except json.JSONDecodeError:
-        return jsonify({"success": False, "error": "无法解析实例列表"}), 500
+        return jsonify(get_legacy_instances_dict())
+    except Exception as e:
+        return jsonify({"success": False, "error": f"获取实例列表失败: {e}"}), 500
 
 @app.route('/api/plugins', methods=['GET'])
 @login_required
@@ -182,11 +184,19 @@ def api_action():
 
     # 对于快速完成的任务
     else:
+        extra_env = None
+        if action in {'start_instance', 'restart_instance'}:
+            if not payload:
+                return jsonify({"success": False, "message": "缺少实例标识"}), 400
+            extra_env = get_instance_launch_env(payload)
+            if extra_env is None:
+                return jsonify({"success": False, "message": f"实例 '{payload}' 不存在"}), 404
+
         command_args = [action]
         if payload:
             command_args.append(payload)
 
-        result = run_script(command_args)
+        result = run_script(command_args, extra_env=extra_env)
 
         if result['success']:
             logger.log_api_call('/api/action', 'POST', api_params, "success")

@@ -95,11 +95,22 @@
             <!-- 第二层：核心工作区（服务器实例 — 独立整行多列响应式网格） -->
             <section class="dashboard-section instance-hub-card" aria-label="服务器实例">
                 <div class="section-header">
-                    <h2 class="section-title" data-i18n="dash.section.instances">服务器实例</h2>
-                    <span id="instanceSummaryBadge" class="inst-summary-pill">
-                        <span class="inst-pulse-dot"></span>
-                        <span data-i18n="dash.loading">加载中...</span>
-                    </span>
+                    <div class="section-header-left">
+                        <h2 class="section-title" data-i18n="dash.section.instances">服务器实例</h2>
+                        <span id="instanceSummaryBadge" class="inst-summary-pill">
+                            <span class="inst-pulse-dot"></span>
+                            <span data-i18n="dash.loading">加载中...</span>
+                        </span>
+                    </div>
+                    <div class="section-header-actions">
+                        <button type="button" id="btnCreateInstance" class="inst-create-btn">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            <span data-i18n="dash.btn.create_instance">创建实例</span>
+                        </button>
+                    </div>
                 </div>
                 <div id="instanceList" class="inst-console-list">
                     <div class="inst-empty-state" data-i18n="dash.loading_instances">正在加载实例状态...</div>
@@ -138,8 +149,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const instanceSummaryBadgeEl = document.getElementById('instanceSummaryBadge');
     const pluginCountEl = document.getElementById('pluginCount');
     const featureNavGridEl = document.getElementById('featureNavGrid');
+    const btnCreateInstanceEl = document.getElementById('btnCreateInstance');
     const instancesByKey = new Map();
     let availableCampaigns = [];
+    let availableModePresets = [
+        { code: 'coop', label_zh: '战役模式 (coop)', label_en: 'Campaign (coop)' },
+        { code: 'realism', label_zh: '写实模式 (realism)', label_en: 'Realism (realism)' },
+        { code: 'versus', label_zh: '对抗模式 (versus)', label_en: 'Versus (versus)' },
+        { code: 'teamversus', label_zh: '团队对抗 (teamversus)', label_en: 'Team Versus (teamversus)' },
+        { code: 'mutation12', label_zh: '写实对抗 (mutation12)', label_en: 'Realism Versus (mutation12)' },
+        { code: 'survival', label_zh: '生存模式 (survival)', label_en: 'Survival (survival)' },
+        { code: 'scavenge', label_zh: '清道夫模式 (scavenge)', label_en: 'Scavenge (scavenge)' }
+    ];
+    let suggestedPortFromApi = '';
     const t = (key, params) => (window.L4D2I18n ? window.L4D2I18n.t(key, params) : key);
 
     // 全局动态状态快照（供第三层功能导航卡片动态计算描述与角标）
@@ -439,13 +461,30 @@ document.addEventListener('DOMContentLoaded', () => {
             if (rawData && Array.isArray(rawData.campaigns) && rawData.campaigns.length) {
                 availableCampaigns = rawData.campaigns;
             }
+            if (rawData && Array.isArray(rawData.mode_presets) && rawData.mode_presets.length) {
+                availableModePresets = rawData.mode_presets;
+            }
+            if (rawData && rawData.suggested_port) {
+                suggestedPortFromApi = String(rawData.suggested_port);
+            }
             const instances = normalizeInstancesPayload(rawData);
             instancesByKey.clear();
             instanceListEl.innerHTML = '';
 
             if (!instances.length) {
                 renderInstanceSummary(0, 0);
-                instanceListEl.innerHTML = '<div class="inst-empty-state">没有预定义的服务器实例。</div>';
+                instanceListEl.innerHTML = `
+                    <div class="inst-empty-state">
+                        <p class="inst-empty-text">${escapeHtml(t('dash.empty_instances'))}</p>
+                        <button type="button" class="inst-create-btn" data-inst-action="create">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            <span>${escapeHtml(t('dash.btn.create_instance'))}</span>
+                        </button>
+                    </div>
+                `;
                 return;
             }
 
@@ -461,7 +500,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 card.className = `inst-console-card ${isRunning ? 'is-running' : 'is-stopped'}`;
                 card.setAttribute('role', 'link');
                 card.setAttribute('tabindex', '0');
-                card.setAttribute('aria-label', `进入 ${inst.name} 实例管理控制台`);
+                card.setAttribute('aria-label', `进入 ${inst.name} 实例控制台`);
 
                 const statusTagHtml = isRunning
                     ? `<span class="inst-tag inst-tag--running">
@@ -641,86 +680,428 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function getModeOptions() {
+        const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+        return availableModePresets.map(m => ({
+            value: m.code,
+            label: lang === 'en' ? (m.label_en || m.value || m.code) : (m.label_zh || m.value || m.code)
+        }));
+    }
+
+    function getDefaultMapForMode(gamemode) {
+        const gm = String(gamemode || 'coop').trim().toLowerCase();
+        return (gm === 'survival' || gm === 'scavenge') ? 'c1m4_atrium' : 'c1m1_hotel';
+    }
+
+    function buildStartupMapOptions(gamemode, currentMapCode = '') {
+        const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+        const gm = String(gamemode || 'coop').trim().toLowerCase();
+        const isSurvOrScav = gm === 'survival' || gm === 'scavenge';
+        const options = [];
+        const seen = new Set();
+
+        const formatChapterOption = (camp, ch) => {
+            const campName = lang === 'en' ? (camp.title_en || camp.title_zh) : (camp.title_zh || camp.title_en);
+            const prefix = !camp.builtin ? `[${t('con.modal.maps.badge_third_party')}] ` : '';
+            const chapTitle = lang === 'en' ? (ch.title_en || ch.title_zh) : (ch.title_zh || ch.title_en);
+            const cleanChap = ch.index ? stripChapterNumberPrefix(chapTitle, ch.index) : chapTitle;
+            return {
+                value: String(ch.code || '').trim(),
+                label: `${prefix}${campName} · ${cleanChap} (${ch.code})`
+            };
+        };
+
+        if (Array.isArray(availableCampaigns) && availableCampaigns.length) {
+            availableCampaigns.forEach(camp => {
+                const chapters = Array.isArray(camp.chapters) && camp.chapters.length
+                    ? camp.chapters
+                    : (camp.all_chapters || []);
+                if (!chapters.length) return;
+                const picks = isSurvOrScav ? chapters : [chapters[0]];
+                picks.forEach(ch => {
+                    const code = String(ch.code || '').trim();
+                    if (!code || seen.has(code.toLowerCase())) return;
+                    seen.add(code.toLowerCase());
+                    options.push(formatChapterOption(camp, ch));
+                });
+            });
+        }
+
+        if (!options.length) {
+            const fallback = isSurvOrScav
+                ? [
+                    { value: 'c1m4_atrium', label: '死亡中心 · 中厅 (c1m4_atrium)' },
+                    { value: 'c2m1_highway', label: '黑色狂欢节 · 高速公路 (c2m1_highway)' },
+                    { value: 'c5m5_bridge', label: '教区 · 大桥 (c5m5_bridge)' }
+                ]
+                : [
+                    { value: 'c1m1_hotel', label: '死亡中心 · 酒店 (c1m1_hotel)' },
+                    { value: 'c2m1_highway', label: '黑色狂欢节 · 高速公路 (c2m1_highway)' },
+                    { value: 'c3m1_plankcountry', label: '沼泽激战 · 乡村 (c3m1_plankcountry)' },
+                    { value: 'c4m1_milltown_a', label: '暴风骤雨 · 密尔城 (c4m1_milltown_a)' },
+                    { value: 'c5m1_waterfront', label: '教区 · 码头 (c5m1_waterfront)' },
+                    { value: 'c6m1_riverbank', label: '短暂时刻 · 河畔 (c6m1_riverbank)' },
+                    { value: 'c7m1_docks', label: '牺牲 · 船坞 (c7m1_docks)' },
+                    { value: 'c8m1_apartment', label: '毫不留情 · 公寓 (c8m1_apartment)' }
+                ];
+            fallback.forEach(item => {
+                seen.add(item.value.toLowerCase());
+                options.push(item);
+            });
+        }
+
+        // 若实例当前处于非首章已知章节（如 c1m3_mall），自动将其补充进下拉项以便直接回显选中
+        const curCode = String(currentMapCode || '').trim();
+        if (curCode && !seen.has(curCode.toLowerCase()) && Array.isArray(availableCampaigns)) {
+            const curLow = curCode.toLowerCase();
+            outer: for (const camp of availableCampaigns) {
+                const pool = camp.all_chapters || camp.chapters || [];
+                for (const ch of pool) {
+                    if (String(ch.code || '').trim().toLowerCase() === curLow) {
+                        options.unshift(formatChapterOption(camp, ch));
+                        seen.add(curLow);
+                        break outer;
+                    }
+                }
+            }
+        }
+
+        options.push({ value: '__custom__', label: t('dash.form.map_custom') });
+        return options;
+    }
+
+    function computeNextSuggestedPort() {
+        if (suggestedPortFromApi) return suggestedPortFromApi;
+        const used = new Set();
+        instancesByKey.forEach(inst => {
+            const p = parseInt(String(inst.port || '').trim(), 10);
+            if (Number.isFinite(p)) used.add(p);
+        });
+        let p = 27015;
+        while (used.has(p) && p < 65535) p++;
+        return String(p);
+    }
+
+    function parseExpToLocal(s) {
+        const m = String(s || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?/);
+        if (m) return `${m[1]}T${m[2]}:${m[3] || '00'}`;
+        const dt = new Date(Date.now() + 30 * 86400 * 1000);
+        const pad = n => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T23:59:59`;
+    }
+
+    async function handleCreateInstance() {
+        const defaultPort = computeNextSuggestedPort();
+        const defaultMode = 'coop';
+        const defaultMap = getDefaultMapForMode(defaultMode);
+        const expLocalVal = parseExpToLocal('');
+        const mapOptions = buildStartupMapOptions(defaultMode);
+        const initialMapSelectVal = mapOptions.some(o => o.value === defaultMap) ? defaultMap : mapOptions[0].value;
+
+        const { value: formValues } = await Swal.fire({
+            title: t('dash.modal.create.title'),
+            width: 580,
+            html: `
+                <div class="inst-swal-form">
+                    <div class="inst-swal-field">
+                        <label for="swalCreateName">${escapeHtml(t('dash.form.name'))}</label>
+                        <input id="swalCreateName" type="text" placeholder="${escapeHtml(t('dash.form.name_ph'))}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <div class="inst-swal-field-head">
+                            <label for="swalCreateKey">${escapeHtml(t('dash.form.key'))}</label>
+                            <span class="inst-swal-opt-tag">${escapeHtml(t('dash.form.key_opt'))}</span>
+                        </div>
+                        <input id="swalCreateKey" type="text" placeholder="${escapeHtml(t('dash.form.key_ph', { example: `${defaultMode}_${defaultPort}` }))}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalCreateMode">${escapeHtml(t('dash.form.mode'))}</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'swalCreateMode',
+                            className: 'l4d2-select--compact',
+                            value: defaultMode,
+                            options: [
+                                ...getModeOptions(),
+                                { value: '__custom__', label: t('dash.form.mode_custom') }
+                            ]
+                        })}
+                        <input id="swalCreateModeCustom" type="text" style="margin-top:6px;display:none;" placeholder="${escapeHtml(t('dash.form.mode_custom_ph'))}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalCreatePort">${escapeHtml(t('dash.form.port'))}</label>
+                        ${window.L4D2Number.renderHtml({
+                            id: 'swalCreatePort',
+                            className: 'l4d2-number-field--compact',
+                            min: 1,
+                            max: 65535,
+                            step: 1,
+                            value: defaultPort
+                        })}
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalCreateMap">${escapeHtml(t('dash.form.map'))}</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'swalCreateMap',
+                            className: 'l4d2-select--compact',
+                            value: initialMapSelectVal,
+                            options: mapOptions
+                        })}
+                        <input id="swalCreateMapCustom" type="text" style="margin-top:6px;display:none;" placeholder="${escapeHtml(t('dash.form.map_custom_ph'))}">
+                    </div>
+                    <div class="inst-swal-field">
+                        <label for="swalCreateMaxPlayers">${escapeHtml(t('dash.form.maxp'))}</label>
+                        ${window.L4D2Number.renderHtml({
+                            id: 'swalCreateMaxPlayers',
+                            className: 'l4d2-number-field--compact',
+                            min: 1,
+                            max: 32,
+                            step: 1,
+                            value: 8
+                        })}
+                    </div>
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <div class="inst-swal-field-head">
+                            <label for="swalCreateHostname">${escapeHtml(t('dash.form.hostname'))}</label>
+                            <span class="inst-swal-opt-tag">${escapeHtml(t('dash.form.key_opt'))}</span>
+                        </div>
+                        <input id="swalCreateHostname" type="text" placeholder="${escapeHtml(t('dash.form.hostname_ph'))}">
+                    </div>
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <div class="inst-swal-field-head">
+                            <label for="swalCreateExpires">${escapeHtml(t('dash.form.expires'))}</label>
+                            <label class="inst-swal-check">
+                                <input id="swalCreateExpiresUnlimited" type="checkbox" checked>
+                                <span>${escapeHtml(t('dash.form.unlimited'))}</span>
+                            </label>
+                        </div>
+                        <input id="swalCreateExpires" type="datetime-local" step="1" value="${escapeHtml(expLocalVal)}" disabled>
+                    </div>
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <div class="inst-swal-field-head">
+                            <label for="swalCreateExtraParams">${escapeHtml(t('dash.form.extra'))}</label>
+                            <span class="inst-swal-opt-tag">${escapeHtml(t('dash.form.key_opt'))}</span>
+                        </div>
+                        <input id="swalCreateExtraParams" type="text" placeholder="${escapeHtml(t('dash.form.extra_ph'))}">
+                    </div>
+                </div>
+            `,
+            showCancelButton: true,
+            confirmButtonText: t('dash.modal.create.submit'),
+            cancelButtonText: t('con.common.cancel'),
+            confirmButtonColor: '#1677FF',
+            cancelButtonColor: '#6B7280',
+            reverseButtons: true,
+            didOpen: () => {
+                if (window.L4D2Select) L4D2Select.initAll(Swal.getPopup());
+                const nameInput = document.getElementById('swalCreateName');
+                const keyInput = document.getElementById('swalCreateKey');
+                const modeSel = document.getElementById('swalCreateMode');
+                const modeCustom = document.getElementById('swalCreateModeCustom');
+                const portInput = document.getElementById('swalCreatePort');
+                const mapSel = document.getElementById('swalCreateMap');
+                const mapCustom = document.getElementById('swalCreateMapCustom');
+                const expCheck = document.getElementById('swalCreateExpiresUnlimited');
+                const expInput = document.getElementById('swalCreateExpires');
+                let mapManuallyChanged = false;
+
+                const syncKeyPlaceholder = () => {
+                    const gmRaw = modeSel.value === '__custom__' ? modeCustom.value.trim() : modeSel.value;
+                    const safeGm = (gmRaw || 'coop').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'server';
+                    const p = portInput.value.trim() || defaultPort;
+                    keyInput.placeholder = t('dash.form.key_ph', { example: `${safeGm}_${p}` });
+                };
+
+                modeSel.addEventListener('change', () => {
+                    const isCustomMode = modeSel.value === '__custom__';
+                    modeCustom.style.display = isCustomMode ? 'block' : 'none';
+                    if (isCustomMode) modeCustom.focus();
+                    syncKeyPlaceholder();
+
+                    const targetGm = isCustomMode ? (modeCustom.value.trim() || 'coop') : modeSel.value;
+                    if (mapSel.setOptions && mapSel.value !== '__custom__') {
+                        const nextOpts = buildStartupMapOptions(targetGm);
+                        const preferredMap = mapManuallyChanged
+                            ? mapSel.value
+                            : getDefaultMapForMode(targetGm);
+                        const validNext = nextOpts.some(o => o.value === preferredMap)
+                            ? preferredMap
+                            : nextOpts[0].value;
+                        mapSel.setOptions(nextOpts, validNext);
+                    }
+                });
+
+                modeCustom.addEventListener('input', syncKeyPlaceholder);
+                portInput.addEventListener('input', syncKeyPlaceholder);
+
+                mapSel.addEventListener('change', () => {
+                    mapManuallyChanged = true;
+                    const isCustomMap = mapSel.value === '__custom__';
+                    mapCustom.style.display = isCustomMap ? 'block' : 'none';
+                    if (isCustomMap) mapCustom.focus();
+                });
+
+                expCheck.addEventListener('change', () => {
+                    expInput.disabled = expCheck.checked;
+                    if (!expCheck.checked && !expInput.value) {
+                        expInput.value = parseExpToLocal('');
+                    }
+                });
+
+                nameInput.focus();
+            },
+            preConfirm: () => {
+                const name = document.getElementById('swalCreateName').value.trim();
+                const key = document.getElementById('swalCreateKey').value.trim();
+                const modeSelVal = document.getElementById('swalCreateMode').value;
+                const gamemode = modeSelVal === '__custom__'
+                    ? document.getElementById('swalCreateModeCustom').value.trim()
+                    : modeSelVal;
+                const port = document.getElementById('swalCreatePort').value.trim();
+                const mapSelVal = document.getElementById('swalCreateMap').value;
+                const map = mapSelVal === '__custom__'
+                    ? document.getElementById('swalCreateMapCustom').value.trim()
+                    : mapSelVal;
+                const maxplayers = document.getElementById('swalCreateMaxPlayers').value.trim();
+                const hostname = document.getElementById('swalCreateHostname').value.trim();
+                const expUnlim = document.getElementById('swalCreateExpiresUnlimited').checked;
+                const rawPicker = document.getElementById('swalCreateExpires').value.trim();
+                let expires_at = '永久有效';
+                if (!expUnlim && rawPicker) {
+                    const [dPart, tPart] = rawPicker.split('T');
+                    expires_at = `${dPart} ${tPart && tPart.length === 5 ? `${tPart}:00` : (tPart || '23:59:59')}`;
+                }
+                const extra_params = document.getElementById('swalCreateExtraParams').value.trim();
+
+                if (!name || !port) {
+                    Swal.showValidationMessage(t('dash.form.err_name_port'));
+                    return false;
+                }
+                if (!gamemode) {
+                    Swal.showValidationMessage(t('dash.form.err_mode'));
+                    return false;
+                }
+                if (!map) {
+                    Swal.showValidationMessage(t('dash.form.err_map'));
+                    return false;
+                }
+                return { name, key, hostname, gamemode, port, map, maxplayers, expires_at, extra_params };
+            }
+        });
+
+        if (!formValues) return;
+
+        try {
+            const response = await fetch('/api/console/instances', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(formValues)
+            });
+            const resData = await response.json();
+            if (!response.ok || !resData.success) {
+                throw new Error(resData.message || '创建实例失败');
+            }
+            showToast(resData.message || '实例创建成功');
+            await updateInstances();
+        } catch (error) {
+            Swal.fire('创建失败', error.message, 'error');
+        }
+    }
+
     async function handleQuickSettings(instanceKey) {
         const inst = instancesByKey.get(instanceKey);
         if (!inst) return;
 
-        const modePresets = [
-            { code: 'coop', label: '战役模式 (coop)' },
-            { code: 'realism', label: '写实模式 (realism)' },
-            { code: 'versus', label: '对抗模式 (versus)' },
-            { code: 'teamversus', label: '团队对抗 (teamversus)' },
-            { code: 'mutation12', label: '写实对抗 (mutation12)' },
-            { code: 'survival', label: '生存模式 (survival)' },
-            { code: 'scavenge', label: '清道夫模式 (scavenge)' }
-        ];
+        const modeOptions = getModeOptions();
         const curGamemode = (inst.gamemode || 'coop').trim().toLowerCase();
-        const isPreset = modePresets.some(m => m.code === curGamemode);
+        const isPreset = modeOptions.some(m => m.value === curGamemode);
         const selMode = isPreset ? curGamemode : '__custom__';
+
+        const curMapCode = String(inst.map || '').trim();
+        const mapOptions = buildStartupMapOptions(curGamemode, curMapCode);
+        const matchedMapOpt = mapOptions.find(o => o.value !== '__custom__' && o.value.toLowerCase() === curMapCode.toLowerCase());
+        const selMapVal = matchedMapOpt ? matchedMapOpt.value : '__custom__';
 
         const rawExp = String(inst.expires_at || '').trim();
         const isUnlimited = !rawExp || rawExp === '永久有效' || rawExp === '永久有效 (Unlimited)' || rawExp === 'Unlimited';
-        const parseExpToLocal = (s) => {
-            const m = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?/);
-            if (m) return `${m[1]}T${m[2]}:${m[3] || '00'}`;
-            const dt = new Date(Date.now() + 30 * 86400 * 1000);
-            const pad = n => String(n).padStart(2, '0');
-            return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T23:59:59`;
-        };
         const expLocalVal = parseExpToLocal(isUnlimited ? '' : rawExp);
 
         const { value: formValues } = await Swal.fire({
-            title: '实例快捷配置',
+            title: t('dash.modal.config.title'),
+            width: 580,
             html: `
                 <div class="inst-swal-form">
                     <div class="inst-swal-field inst-swal-field--full">
-                        <label for="swalInstName">实例名称</label>
+                        <label for="swalInstName">${escapeHtml(t('dash.form.name'))}</label>
                         <input id="swalInstName" type="text" value="${escapeHtml(inst.name)}">
                     </div>
                     <div class="inst-swal-field">
-                        <label for="swalInstMode">实例模式</label>
+                        <label for="swalInstMode">${escapeHtml(t('dash.form.mode'))}</label>
                         ${window.L4D2Select.renderHtml({
                             id: 'swalInstMode',
                             className: 'l4d2-select--compact',
                             value: selMode,
                             options: [
-                                ...modePresets.map(m => ({ value: m.code, label: m.label })),
-                                { value: '__custom__', label: '自定义 / 突变模式...' }
+                                ...modeOptions,
+                                { value: '__custom__', label: t('dash.form.mode_custom') }
                             ]
                         })}
-                        <input id="swalInstModeCustom" type="text" style="margin-top:6px;${selMode === '__custom__' ? '' : 'display:none;'}" value="${escapeHtml(selMode === '__custom__' ? curGamemode : '')}" placeholder="输入 mp_gamemode 代码，如 mutation4">
+                        <input id="swalInstModeCustom" type="text" style="margin-top:6px;${selMode === '__custom__' ? '' : 'display:none;'}" value="${escapeHtml(selMode === '__custom__' ? curGamemode : '')}" placeholder="${escapeHtml(t('dash.form.mode_custom_ph'))}">
                     </div>
                     <div class="inst-swal-field">
-                        <label for="swalInstPort">监听端口</label>
-                        <input id="swalInstPort" type="text" value="${escapeHtml(inst.port)}">
+                        <label for="swalInstPort">${escapeHtml(t('dash.form.port'))}</label>
+                        ${window.L4D2Number.renderHtml({
+                            id: 'swalInstPort',
+                            className: 'l4d2-number-field--compact',
+                            min: 1,
+                            max: 65535,
+                            step: 1,
+                            value: inst.port
+                        })}
                     </div>
                     <div class="inst-swal-field">
-                        <label for="swalInstMap">当前地图</label>
-                        <input id="swalInstMap" type="text" value="${escapeHtml(inst.map)}">
+                        <label for="swalInstMap">${escapeHtml(t('dash.form.map_cur'))}</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'swalInstMap',
+                            className: 'l4d2-select--compact',
+                            value: selMapVal,
+                            options: mapOptions
+                        })}
+                        <input id="swalInstMapCustom" type="text" style="margin-top:6px;${selMapVal === '__custom__' ? '' : 'display:none;'}" value="${escapeHtml(selMapVal === '__custom__' ? curMapCode : '')}" placeholder="${escapeHtml(t('dash.form.map_custom_ph'))}">
                     </div>
                     <div class="inst-swal-field">
-                        <label for="swalInstMaxPlayers">玩家上限</label>
-                        <input id="swalInstMaxPlayers" type="number" min="1" max="32" value="${escapeHtml(inst.maxplayers || 8)}">
+                        <label for="swalInstMaxPlayers">${escapeHtml(t('dash.form.maxp'))}</label>
+                        ${window.L4D2Number.renderHtml({
+                            id: 'swalInstMaxPlayers',
+                            className: 'l4d2-number-field--compact',
+                            min: 1,
+                            max: 32,
+                            step: 1,
+                            value: inst.maxplayers || 8
+                        })}
+                    </div>
+                    <div class="inst-swal-field inst-swal-field--full">
+                        <label for="swalInstHostname">${escapeHtml(t('dash.form.hostname'))}</label>
+                        <input id="swalInstHostname" type="text" value="${escapeHtml(inst.hostname || inst.name || '')}">
                     </div>
                     <div class="inst-swal-field inst-swal-field--full">
                         <div class="inst-swal-field-head">
-                            <label for="swalInstExpires">到期时间</label>
+                            <label for="swalInstExpires">${escapeHtml(t('dash.form.expires'))}</label>
                             <label class="inst-swal-check">
                                 <input id="swalInstExpiresUnlimited" type="checkbox" ${isUnlimited ? 'checked' : ''}>
-                                <span>永久有效</span>
+                                <span>${escapeHtml(t('dash.form.unlimited'))}</span>
                             </label>
                         </div>
                         <input id="swalInstExpires" type="datetime-local" step="1" value="${escapeHtml(expLocalVal)}" ${isUnlimited ? 'disabled' : ''}>
                     </div>
                     <div class="inst-swal-field inst-swal-field--full">
-                        <label for="swalInstExtraParams">额外启动参数</label>
-                        <input id="swalInstExtraParams" type="text" value="${escapeHtml(inst.extra_params || '')}" placeholder='+sv_gametypes "coop,realism,survival" -tickrate 100'>
+                        <label for="swalInstExtraParams">${escapeHtml(t('dash.form.extra'))}</label>
+                        <input id="swalInstExtraParams" type="text" value="${escapeHtml(inst.extra_params || '')}" placeholder='${escapeHtml(t('dash.form.extra_ph'))}'>
                     </div>
                 </div>
             `,
             showCancelButton: true,
-            confirmButtonText: '保存配置',
-            cancelButtonText: '取消',
+            confirmButtonText: t('dash.modal.config.submit'),
+            cancelButtonText: t('con.common.cancel'),
             confirmButtonColor: '#1677FF',
             cancelButtonColor: '#6B7280',
             reverseButtons: true,
@@ -728,11 +1109,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (window.L4D2Select) L4D2Select.initAll(Swal.getPopup());
                 const modeSel = document.getElementById('swalInstMode');
                 const modeCustom = document.getElementById('swalInstModeCustom');
+                const mapSel = document.getElementById('swalInstMap');
+                const mapCustom = document.getElementById('swalInstMapCustom');
                 const expCheck = document.getElementById('swalInstExpiresUnlimited');
                 const expInput = document.getElementById('swalInstExpires');
                 modeSel.addEventListener('change', () => {
-                    modeCustom.style.display = modeSel.value === '__custom__' ? 'block' : 'none';
-                    if (modeSel.value === '__custom__') modeCustom.focus();
+                    const isCustomMode = modeSel.value === '__custom__';
+                    modeCustom.style.display = isCustomMode ? 'block' : 'none';
+                    if (isCustomMode) modeCustom.focus();
+
+                    const targetGm = isCustomMode ? (modeCustom.value.trim() || 'coop') : modeSel.value;
+                    if (mapSel.setOptions && mapSel.value !== '__custom__') {
+                        const prevMap = mapSel.value;
+                        const nextOpts = buildStartupMapOptions(targetGm, prevMap);
+                        const validNext = nextOpts.some(o => o.value === prevMap)
+                            ? prevMap
+                            : nextOpts[0].value;
+                        mapSel.setOptions(nextOpts, validNext);
+                    }
+                });
+                mapSel.addEventListener('change', () => {
+                    const isCustomMap = mapSel.value === '__custom__';
+                    mapCustom.style.display = isCustomMap ? 'block' : 'none';
+                    if (isCustomMap) mapCustom.focus();
                 });
                 expCheck.addEventListener('change', () => {
                     expInput.disabled = expCheck.checked;
@@ -748,8 +1147,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? document.getElementById('swalInstModeCustom').value.trim()
                     : modeSelVal;
                 const port = document.getElementById('swalInstPort').value.trim();
-                const map = document.getElementById('swalInstMap').value.trim();
+                const mapSelVal = document.getElementById('swalInstMap').value;
+                const map = mapSelVal === '__custom__'
+                    ? document.getElementById('swalInstMapCustom').value.trim()
+                    : mapSelVal;
                 const maxplayers = document.getElementById('swalInstMaxPlayers').value.trim();
+                const hostname = document.getElementById('swalInstHostname').value.trim();
                 const expUnlim = document.getElementById('swalInstExpiresUnlimited').checked;
                 const rawPicker = document.getElementById('swalInstExpires').value.trim();
                 let expires_at = '永久有效';
@@ -759,14 +1162,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 const extra_params = document.getElementById('swalInstExtraParams').value.trim();
                 if (!name || !port) {
-                    Swal.showValidationMessage('实例名称和监听端口不能为空');
+                    Swal.showValidationMessage(t('dash.form.err_name_port'));
                     return false;
                 }
                 if (!gamemode) {
-                    Swal.showValidationMessage('实例游戏模式不能为空');
+                    Swal.showValidationMessage(t('dash.form.err_mode'));
                     return false;
                 }
-                return { name, gamemode, port, map, maxplayers, expires_at, extra_params };
+                if (!map) {
+                    Swal.showValidationMessage(t('dash.form.err_map'));
+                    return false;
+                }
+                return { name, hostname, gamemode, port, map, maxplayers, expires_at, extra_params };
             }
         });
 
@@ -818,6 +1225,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    if (btnCreateInstanceEl) {
+        btnCreateInstanceEl.addEventListener('click', () => handleCreateInstance());
+    }
+
     instanceListEl.addEventListener('click', async (e) => {
         const actionBtn = e.target.closest('[data-inst-action]');
         if (actionBtn) {
@@ -825,7 +1236,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const action = actionBtn.getAttribute('data-inst-action');
             const instanceKey = actionBtn.getAttribute('data-inst-key');
             const instanceName = actionBtn.getAttribute('data-inst-name') || instanceKey;
-            if (action === 'settings') {
+            if (action === 'create') {
+                await handleCreateInstance();
+            } else if (action === 'settings') {
                 await handleQuickSettings(instanceKey);
             } else if (action === 'delete') {
                 await handleDeleteInstance(instanceKey, instanceName);

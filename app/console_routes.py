@@ -46,6 +46,8 @@ _STEAM_ID_RE = re.compile(r'^(?:STEAM_[0-5]:[01]:\d+|\[U:1:\d+\])$')
 _ADMIN_FLAGS_RE = re.compile(r'^[a-z]{1,26}$')
 _GAMEMODE_CODE_RE = re.compile(r'^[a-zA-Z0-9_-]{1,32}$')
 _MAP_CODE_RE = re.compile(r'^[a-zA-Z0-9_.-]{1,64}$')
+_INSTANCE_KEY_RE = re.compile(r'^[\w][\w.-]{0,31}$')
+_RESERVED_INSTANCE_KEYS = {'instances', 'configs'}
 _STATUS_HUMAN_RE = re.compile(
     r'^#\s*(\d+)(?:\s+\d+)?\s+"(.*)"\s+'
     r'(STEAM_\d+:\d+:\d+|\[U:\d+:\d+\]|STEAM_ID_\w+)\s+'
@@ -715,7 +717,7 @@ def _read_banned_users() -> list:
 
 def _upsert_banned_user(steam_id: str, minutes: int = 0, remark: str = '') -> None:
     if not os.path.isdir(os.path.realpath(SERVER_ROOT)):
-        return
+        raise RuntimeError("L4D2 服务端目录不存在，请先部署服务器")
     _, target = _resolve_server_file(BANNED_USER_REL_PATH)
     os.makedirs(os.path.dirname(target), exist_ok=True)
 
@@ -789,7 +791,6 @@ def _annotate_players_with_admins(players: list, admins: list) -> list:
 def _default_state() -> dict:
     return {
         "instances": {},
-        "deleted_keys": [],
     }
 
 
@@ -800,7 +801,6 @@ def _load_state() -> dict:
             with open(META_FILE_PATH, 'r', encoding='utf-8') as f:
                 data = json.load(f)
                 if isinstance(data, dict) and isinstance(data.get('instances'), dict):
-                    data.setdefault('deleted_keys', [])
                     return data
         except (json.JSONDecodeError, OSError):
             pass
@@ -811,11 +811,17 @@ def _load_state() -> dict:
 
 def _save_state(state: dict):
     os.makedirs(LOGS_DIR, exist_ok=True)
+    tmp_path = f"{META_FILE_PATH}.tmp.{os.getpid()}.{threading.get_ident()}"
     try:
-        with open(META_FILE_PATH, 'w', encoding='utf-8') as f:
+        with open(tmp_path, 'w', encoding='utf-8') as f:
             json.dump(state, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, META_FILE_PATH)
     except OSError:
-        pass
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
 
 
 def _run_shell(args: list, record_log: bool = True, extra_env: dict = None) -> dict:
@@ -985,69 +991,103 @@ def _infer_type_badge(key: str, hostname: str) -> str:
     return _get_mode_badge_for_code(_infer_gamemode(key=key, hostname=hostname))
 
 
-def _sync_with_real_server(state: dict, query_live: bool = False):
-    """同步 L4D2_Manager_API.sh 中的真实实例及 screen 运行状态"""
-    if not os.path.isfile(SCRIPT_PATH):
-        return
-    res = _run_shell(['get_instances'], record_log=False)
-    if not res.get('success'):
-        return
-    try:
-        real_instances = json.loads(res['output'])
-    except json.JSONDecodeError:
-        return
+def _default_map_for_gamemode(gamemode: str) -> str:
+    gm = (gamemode or 'coop').strip().lower()
+    if gm in {'survival', 'scavenge'}:
+        return 'c1m4_atrium'
+    return 'c1m1_hotel'
 
-    deleted_keys = set(state.get('deleted_keys', []))
-    for key, info in real_instances.items():
-        if key in deleted_keys:
+
+def _sanitize_single_line(raw: str, max_len: int = 120, strip_double_quotes: bool = False) -> str:
+    if raw is None:
+        return ''
+    cleaned = re.sub(r'[\r\n\x00-\x1f\x7f]+', ' ', str(raw)).strip()
+    if strip_double_quotes:
+        cleaned = cleaned.replace('"', "'")
+    return cleaned[:max_len]
+
+
+def _validate_or_generate_instance_key(raw_key: str, state: dict, gamemode: str, port: str) -> str:
+    candidate = (raw_key or '').strip()
+    instances = state.get('instances', {})
+    if candidate:
+        if '..' in candidate or not _INSTANCE_KEY_RE.match(candidate):
+            raise ValueError("实例标识仅支持中英文、数字、下划线、连字符或点号，且长度不超过 32 个字符")
+        if len(candidate.encode('utf-8')) > 48:
+            raise ValueError("实例标识过长（UTF-8 字节数不能超过 48），请适当缩短")
+        if candidate.lower() in _RESERVED_INSTANCE_KEYS:
+            raise ValueError(f"实例标识 '{candidate}' 为系统保留字，请更换其他标识")
+        if candidate in instances:
+            raise ValueError(f"实例标识 '{candidate}' 已存在，请更换其他标识")
+        return candidate
+
+    safe_gm = re.sub(r'[^a-z0-9_-]', '', (gamemode or 'coop').lower())[:16] or 'server'
+    base_key = f"{safe_gm}_{port}"
+    if base_key not in instances and base_key.lower() not in _RESERVED_INSTANCE_KEYS:
+        return base_key
+    idx = 2
+    while f"{base_key}_{idx}" in instances:
+        idx += 1
+    return f"{base_key}_{idx}"
+
+
+def _suggest_next_port(state: dict, base_port: int = 27015) -> str:
+    used_ports = set()
+    for inst in (state.get('instances') or {}).values():
+        try:
+            used_ports.add(int(str(inst.get('port', '')).strip()))
+        except ValueError:
             continue
-        is_running = bool(info.get('running'))
-        if key not in state['instances']:
-            hostname = info.get('hostname', key)
-            display_name = hostname.replace('[CN] My ', '').strip() or key
-            extra_params = str(info.get('extra_params', ''))
-            gamemode = _infer_gamemode(key=key, hostname=hostname, extra_params=extra_params)
-            state['instances'][key] = {
-                "key": key,
-                "name": display_name,
-                "gamemode": gamemode,
-                "type_badge": _get_mode_badge_for_code(gamemode),
-                "engine_tag": "Source Dedicated",
-                "status": "running" if is_running else "stopped",
-                "port": str(info.get('port', '27015')),
-                "hostname": hostname,
-                "map": info.get('map', 'c1m1_hotel'),
-                "maxplayers": str(info.get('maxplayers', '8')),
-                "extra_params": extra_params,
-                "start_count": 0,
-                "created_at": _now_str(),
-                "expires_at": "永久有效",
-                "last_started_at": _now_str() if is_running else "-",
-                "io_encoding": "UTF-8 / UTF-8",
-                "instance_id": _make_instance_id(key),
-                "node_id": NODE_ID,
-                "players": [],
-                "tasks": [],
-            }
-        else:
-            inst = state['instances'][key]
-            inst['status'] = "running" if is_running else "stopped"
-            inst['node_id'] = NODE_ID
-            inst.pop('logs', None)
-            if 'extra_params' not in inst:
-                inst['extra_params'] = str(info.get('extra_params', ''))
-            if not inst.get('gamemode'):
-                inst['gamemode'] = _infer_gamemode(
-                    key=key,
-                    hostname=inst.get('hostname', ''),
-                    extra_params=inst.get('extra_params', ''),
-                    type_badge=inst.get('type_badge', ''),
-                )
-            if not is_running:
-                inst['players'] = []
+    port = base_port
+    while port in used_ports and port < 65535:
+        port += 1
+    return str(port)
 
-        inst = state['instances'][key]
-        if query_live and inst['status'] == 'running':
+
+def _get_running_screen_keys() -> set:
+    if not os.path.isfile(SCRIPT_PATH):
+        return set()
+    res = _run_shell(['get_running_instances'], record_log=False)
+    if not res.get('success'):
+        return set()
+    try:
+        payload = json.loads(res['output'])
+        if isinstance(payload, dict) and isinstance(payload.get('running'), list):
+            return {str(k) for k in payload['running']}
+    except json.JSONDecodeError:
+        pass
+    return set()
+
+
+def _sync_with_real_server(state: dict, query_live: bool = False):
+    """同步面板持久化实例列表与真实 screen 会话运行状态"""
+    instances = state.get('instances')
+    if not isinstance(instances, dict) or not instances:
+        return
+    running_keys = _get_running_screen_keys()
+
+    for key, inst in instances.items():
+        is_running = key in running_keys
+        inst['key'] = key
+        inst['status'] = "running" if is_running else "stopped"
+        inst['node_id'] = NODE_ID
+        inst.pop('logs', None)
+        inst.setdefault('extra_params', '')
+        if not inst.get('gamemode'):
+            inst['gamemode'] = _infer_gamemode(
+                key=key,
+                hostname=inst.get('hostname', ''),
+                extra_params=inst.get('extra_params', ''),
+                type_badge=inst.get('type_badge', ''),
+            )
+        if not inst.get('type_badge'):
+            inst['type_badge'] = _get_mode_badge_for_code(inst['gamemode'])
+        if not is_running:
+            inst['players'] = []
+            inst.pop('players_online_override', None)
+            continue
+
+        if query_live:
             live = _query_live_server(inst.get('port'))
             if live:
                 if live.get('map'):
@@ -1121,16 +1161,58 @@ def _build_override_env(inst: dict) -> dict:
         extra_params=inst.get("extra_params", ""),
         type_badge=inst.get("type_badge", ""),
     )
-    env = {
-        "OVERRIDE_PORT": inst.get("port"),
-        "OVERRIDE_HOSTNAME": inst.get("hostname"),
-        "OVERRIDE_MAP": inst.get("map"),
-        "OVERRIDE_MAXPLAYERS": inst.get("maxplayers"),
+    port = str(inst.get("port", "27015")).strip() or "27015"
+    hostname = _sanitize_single_line(
+        inst.get("hostname") or inst.get("name") or "L4D2 Server",
+        max_len=120,
+        strip_double_quotes=True,
+    )
+    map_code = str(inst.get("map", "")).strip() or _default_map_for_gamemode(gamemode)
+    maxplayers = str(inst.get("maxplayers", "8")).strip() or "8"
+    extra_params = _sanitize_single_line(inst.get("extra_params", ""), max_len=512)
+    return {
+        "INSTANCE_PORT": port,
+        "INSTANCE_HOSTNAME": hostname,
+        "INSTANCE_MAP": map_code,
+        "INSTANCE_MAXPLAYERS": maxplayers,
+        "INSTANCE_GAMEMODE": gamemode,
+        "INSTANCE_EXTRA_PARAMS": extra_params,
+        "OVERRIDE_PORT": port,
+        "OVERRIDE_HOSTNAME": hostname,
+        "OVERRIDE_MAP": map_code,
+        "OVERRIDE_MAXPLAYERS": maxplayers,
         "OVERRIDE_GAMEMODE": gamemode,
+        "OVERRIDE_EXTRA_PARAMS": extra_params,
     }
-    if "extra_params" in inst:
-        env["OVERRIDE_EXTRA_PARAMS"] = inst.get("extra_params", "")
-    return env
+
+
+def get_legacy_instances_dict() -> dict:
+    """兼容旧版 /api/instances 路由，基于面板持久化配置返回实例字典"""
+    with _STATE_LOCK:
+        state = _load_state()
+        _sync_with_real_server(state, query_live=False)
+        _save_state(state)
+        result = {}
+        for key, inst in state.get('instances', {}).items():
+            result[key] = {
+                "port": str(inst.get("port", "27015")),
+                "hostname": str(inst.get("hostname") or inst.get("name") or key),
+                "map": str(inst.get("map", "c1m1_hotel")),
+                "maxplayers": str(inst.get("maxplayers", "8")),
+                "extra_params": str(inst.get("extra_params", "")),
+                "running": inst.get("status") == "running",
+            }
+        return result
+
+
+def get_instance_launch_env(instance_key: str):
+    """获取指定实例的启动环境变量（供 app.py 兼容路由使用），实例不存在时返回 None"""
+    with _STATE_LOCK:
+        state = _load_state()
+        inst = state.get('instances', {}).get(instance_key)
+        if not inst:
+            return None
+        return _build_override_env(inst)
 
 
 def _refresh_instance_players_via_status(state: dict, instance_key: str) -> tuple:
@@ -1193,25 +1275,128 @@ def console_page(instance_key=None):
 
 # ==================== 静态路径 API（必须置于动态 <instance_key> 之前） ====================
 
-@console_bp.route('/api/console/instances', methods=['GET'])
+@console_bp.route('/api/console/instances', methods=['GET', 'POST'])
 @_console_login_required
 def api_console_instances():
-    logger.log_api_call('/api/console/instances', 'GET')
+    if request.method == 'GET':
+        logger.log_api_call('/api/console/instances', 'GET')
+        with _STATE_LOCK:
+            state = _load_state()
+            _sync_with_real_server(state, query_live=True)
+            _save_state(state)
+            items = [_serialize_instance(inst) for inst in state['instances'].values()]
+            suggested_port = _suggest_next_port(state)
+        default_gm = items[0].get('gamemode', 'coop') if items else 'coop'
+        catalog = get_campaigns_for_gamemode(SERVER_ROOT, gamemode=default_gm, app_base_dir=BASE_DIR)
+        return jsonify({
+            "success": True,
+            "instances": items,
+            "suggested_port": suggested_port,
+            "maps": build_legacy_flat_maps(catalog["campaigns"]),
+            "campaigns": catalog["campaigns"],
+            "map_counts": catalog["counts"],
+            "mode_presets": INSTANCE_MODE_PRESETS,
+        })
+
+    body = request.get_json(silent=True) or {}
+    logger.log_api_call('/api/console/instances', 'POST', body)
+
+    raw_name = _sanitize_single_line(body.get('name'), max_len=64)
+    if not raw_name:
+        return jsonify({"success": False, "message": "实例名称不能为空"}), 400
+
+    raw_gm = str(body.get('gamemode') or '').strip()
+    raw_badge = str(body.get('type_badge') or '').strip()
+    try:
+        gamemode, type_badge = _resolve_gamemode_and_badge(raw_gm or 'coop', raw_badge)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+
     with _STATE_LOCK:
         state = _load_state()
-        _sync_with_real_server(state, query_live=True)
+        _sync_with_real_server(state, query_live=False)
+
+        raw_port = str(body.get('port') or '').strip()
+        if not raw_port:
+            port_str = _suggest_next_port(state)
+        else:
+            try:
+                p_num = int(raw_port)
+                if not (1 <= p_num <= 65535):
+                    return jsonify({"success": False, "message": "监听端口必须为 1-65535 之间的整数"}), 400
+                port_str = str(p_num)
+            except ValueError:
+                return jsonify({"success": False, "message": "监听端口格式无效"}), 400
+
+        raw_maxp = str(body.get('maxplayers') or '8').strip()
+        try:
+            mp_num = int(raw_maxp)
+            if not (1 <= mp_num <= 32):
+                return jsonify({"success": False, "message": "最大玩家数必须为 1-32 之间的整数"}), 400
+            maxplayers_str = str(mp_num)
+        except ValueError:
+            return jsonify({"success": False, "message": "最大玩家数格式无效"}), 400
+
+        try:
+            instance_key = _validate_or_generate_instance_key(
+                body.get('key'), state, gamemode=gamemode, port=port_str
+            )
+        except ValueError as exc:
+            return jsonify({"success": False, "message": str(exc)}), 400
+
+        raw_map = str(body.get('map') or '').strip()
+        if not raw_map:
+            map_code = _default_map_for_gamemode(gamemode)
+        else:
+            if '..' in raw_map or not _MAP_CODE_RE.match(raw_map):
+                return jsonify({"success": False, "message": "无效的启动地图代码"}), 400
+            catalog = get_campaigns_for_gamemode(SERVER_ROOT, gamemode=gamemode, app_base_dir=BASE_DIR)
+            map_code = catalog["bsp_case_map"].get(raw_map.lower(), raw_map)
+
+        hostname = _sanitize_single_line(
+            body.get('hostname') or raw_name,
+            max_len=120,
+            strip_double_quotes=True,
+        ) or raw_name
+        io_encoding = _sanitize_single_line(body.get('io_encoding') or 'UTF-8 / UTF-8', max_len=32) or 'UTF-8 / UTF-8'
+        expires_raw = _sanitize_single_line(body.get('expires_at') or '', max_len=40)
+        expires_at = expires_raw if expires_raw else '永久有效'
+        extra_params = _sanitize_single_line(body.get('extra_params') or '', max_len=512)
+
+        new_inst = {
+            "key": instance_key,
+            "name": raw_name,
+            "gamemode": gamemode,
+            "type_badge": type_badge,
+            "engine_tag": "Source Dedicated",
+            "status": "stopped",
+            "port": port_str,
+            "hostname": hostname,
+            "map": map_code,
+            "maxplayers": maxplayers_str,
+            "extra_params": extra_params,
+            "start_count": 0,
+            "created_at": _now_str(),
+            "expires_at": expires_at,
+            "last_started_at": "-",
+            "io_encoding": io_encoding,
+            "instance_id": _make_instance_id(instance_key),
+            "node_id": NODE_ID,
+            "players": [],
+            "tasks": [],
+        }
+
+        state['instances'][instance_key] = new_inst
+        if isinstance(state.get('deleted_keys'), list) and instance_key in state['deleted_keys']:
+            state['deleted_keys'].remove(instance_key)
         _save_state(state)
-        items = [_serialize_instance(inst) for inst in state['instances'].values()]
-    default_gm = items[0].get('gamemode', 'coop') if items else 'coop'
-    catalog = get_campaigns_for_gamemode(SERVER_ROOT, gamemode=default_gm, app_base_dir=BASE_DIR)
+        serialized = _serialize_instance(new_inst)
+
     return jsonify({
         "success": True,
-        "instances": items,
-        "maps": build_legacy_flat_maps(catalog["campaigns"]),
-        "campaigns": catalog["campaigns"],
-        "map_counts": catalog["counts"],
-        "mode_presets": INSTANCE_MODE_PRESETS,
-    })
+        "message": f"实例「{raw_name}」已创建",
+        "instance": serialized,
+    }), 201
 
 
 @console_bp.route('/api/console/configs', methods=['GET', 'POST'])
@@ -1346,18 +1531,23 @@ def api_console_delete_instance(instance_key):
     logger.log_api_call(f'/api/console/{instance_key}', 'DELETE')
     with _STATE_LOCK:
         state = _load_state()
+        _sync_with_real_server(state, query_live=False)
         inst = state['instances'].get(instance_key)
         if not inst:
             return jsonify({"success": False, "message": f"实例 '{instance_key}' 不存在"}), 404
 
-        if _is_real_server_deployed() and inst.get('status') == 'running':
+        if inst.get('status') == 'running':
             _run_shell(['terminate_instance', instance_key])
 
         inst_name = inst.get('name', instance_key)
         del state['instances'][instance_key]
-        deleted_keys = state.setdefault('deleted_keys', [])
-        if instance_key not in deleted_keys:
-            deleted_keys.append(instance_key)
+        state.pop('deleted_keys', None)
+        try:
+            log_path = _get_console_log_path(instance_key)
+            if os.path.isfile(log_path):
+                os.remove(log_path)
+        except (ValueError, OSError):
+            pass
         _save_state(state)
         return jsonify({
             "success": True,
@@ -1384,6 +1574,18 @@ def api_console_power(instance_key):
 
         if not _is_real_server_deployed():
             return jsonify({"success": False, "message": "L4D2 服务端文件尚未部署（未找到 srcds_run），无法执行电源控制"}), 400
+
+        if operation in {'start', 'restart'}:
+            target_port = str(inst.get('port', '')).strip()
+            for other_key, other_inst in state['instances'].items():
+                if other_key == instance_key:
+                    continue
+                if other_inst.get('status') == 'running' and str(other_inst.get('port', '')).strip() == target_port:
+                    other_name = other_inst.get('name', other_key)
+                    return jsonify({
+                        "success": False,
+                        "message": f"监听端口 {target_port} 已被运行中的实例「{other_name}」占用，请先停止该实例或修改端口",
+                    }), 400
 
         req_offset = body.get('offset')
         if isinstance(req_offset, int) and req_offset >= 0:
@@ -1559,7 +1761,14 @@ def api_console_players(instance_key):
         if not inst:
             return jsonify({"success": False, "message": f"实例 '{instance_key}' 不存在"}), 404
 
-        players, new_logs, new_offset = _refresh_instance_players_via_status(state, instance_key)
+        is_running = inst.get('status') == 'running' and _is_real_server_deployed()
+        if is_running:
+            players, new_logs, new_offset = _refresh_instance_players_via_status(state, instance_key)
+        else:
+            inst['players'] = []
+            inst.pop('players_online_override', None)
+            players, new_logs, new_offset = [], [], _get_log_file_size(instance_key)
+
         admins = _read_admins_simple()
         bans = _read_banned_users()
         annotated_players = _annotate_players_with_admins(players, admins)
@@ -1568,6 +1777,7 @@ def api_console_players(instance_key):
 
         return jsonify({
             "success": True,
+            "is_running": is_running,
             "players": annotated_players,
             "admins": admins,
             "bans": bans,
@@ -1687,7 +1897,10 @@ def api_console_ban_player(instance_key):
 
         if minutes == 0:
             remark_parts = [p for p in [name, reason] if p]
-            _upsert_banned_user(steam_id, minutes=0, remark=' - '.join(remark_parts))
+            try:
+                _upsert_banned_user(steam_id, minutes=0, remark=' - '.join(remark_parts))
+            except (ValueError, RuntimeError, OSError) as exc:
+                return jsonify({"success": False, "message": f"写入封禁配置失败: {exc}"}), 400
 
         if is_running:
             time.sleep(0.25)
@@ -1924,18 +2137,28 @@ def api_console_update_settings(instance_key):
                 new_gamemode = resolved_gm
                 mode_changed = (new_gamemode != old_gamemode)
 
-        for field in ('name', 'hostname', 'port', 'map', 'maxplayers', 'io_encoding'):
+        if 'map' in body and str(body['map']).strip():
+            raw_map_val = str(body['map']).strip()
+            if '..' in raw_map_val or not _MAP_CODE_RE.match(raw_map_val):
+                return jsonify({"success": False, "message": "无效的地图或章节代码"}), 400
+            inst['map'] = raw_map_val
+
+        if 'name' in body and str(body['name']).strip():
+            inst['name'] = _sanitize_single_line(body['name'], max_len=64)
+        if 'hostname' in body and str(body['hostname']).strip():
+            inst['hostname'] = _sanitize_single_line(body['hostname'], max_len=120, strip_double_quotes=True)
+        for field in ('port', 'maxplayers', 'io_encoding'):
             if field in body and str(body[field]).strip():
-                inst[field] = str(body[field]).strip()
+                inst[field] = _sanitize_single_line(body[field], max_len=32)
 
         if 'expires_at' in body:
-            exp_val = str(body['expires_at'] or '').strip()
+            exp_val = _sanitize_single_line(body['expires_at'] or '', max_len=40)
             inst['expires_at'] = exp_val if exp_val else '永久有效'
 
         # 额外启动参数允许显式清空为空字符串
         extra_params_modified = False
         if 'extra_params' in body:
-            new_extra = str(body['extra_params'] or '').strip()
+            new_extra = _sanitize_single_line(body['extra_params'] or '', max_len=512)
             extra_params_modified = (new_extra != old_extra_params)
             inst['extra_params'] = new_extra
 

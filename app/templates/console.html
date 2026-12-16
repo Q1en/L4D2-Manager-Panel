@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>实例管理控制台 - L4D2 管理面板</title>
+    <title>实例控制台 - L4D2 管理面板</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -22,7 +22,7 @@
 
         <!-- Dashboard 卡片模式下使用的原版页头样式 -->
         <header class="page-header">
-            <h1 data-i18n="page.console">实例管理控制台</h1>
+            <h1 data-i18n="page.console">实例控制台</h1>
             <div class="page-header-actions">
                 {% with active_page='console', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
                 <a href="/" class="btn btn-secondary">
@@ -77,6 +77,10 @@
 
             <!-- 右侧核心操作按钮组（启动 / 停止合一） -->
             <div class="instance-actions">
+                <button type="button" class="ctrl-btn ctrl-btn-create" id="btnCreateInstanceEmpty" hidden>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span data-i18n="con.btn.create_instance">创建新实例</span>
+                </button>
                 <button type="button" class="ctrl-btn" id="btnPowerToggle" data-power-action="stop">
                     <span id="btnPowerToggleIcon" style="display:inline-flex;align-items:center;" aria-hidden="true">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
@@ -342,6 +346,7 @@
         { code: 'scavenge', value: '清道夫模式 (Scavenge)', label_zh: '清道夫模式 (scavenge)', label_en: 'Scavenge (scavenge)' }
     ];
     let currentLogOffset = 0;
+    let suggestedPortFromApi = '';
 
     // 终端历史指令栈与草稿保留（初始为空，仅记录用户实际输入的命令）
     const commandHistory = [];
@@ -375,6 +380,8 @@
     const btnPowerToggleText = document.getElementById('btnPowerToggleText');
     const btnRestart = document.getElementById('btnRestart');
     const btnTerminate = document.getElementById('btnTerminate');
+    const btnCreateInstanceEmpty = document.getElementById('btnCreateInstanceEmpty');
+    const cmdSubmitBtnEl = cmdFormEl.querySelector('button[type="submit"]');
 
     const ICON_PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
     const ICON_STOP_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>';
@@ -395,67 +402,9 @@
             .replace(/'/g, '&#039;');
     }
 
-    function renderNumberInputHtml({ id, value = '', min = '', max = '', step = '1', placeholder = '', wrapperId = '', wrapperStyle = '' }) {
-        const attrs = [
-            `id="${escapeHtml(id)}"`,
-            'type="number"',
-            'class="l4d2-number-input"',
-            min !== '' && min !== undefined && min !== null ? `min="${escapeHtml(min)}"` : '',
-            max !== '' && max !== undefined && max !== null ? `max="${escapeHtml(max)}"` : '',
-            step !== '' && step !== undefined && step !== null ? `step="${escapeHtml(step)}"` : '',
-            value !== '' && value !== undefined && value !== null ? `value="${escapeHtml(value)}"` : '',
-            placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''
-        ].filter(Boolean).join(' ');
-        const wrapIdAttr = wrapperId ? ` id="${escapeHtml(wrapperId)}"` : '';
-        const wrapStyleAttr = wrapperStyle ? ` style="${escapeHtml(wrapperStyle)}"` : '';
-        return `
-            <div${wrapIdAttr} class="l4d2-number-field"${wrapStyleAttr}>
-                <input ${attrs}>
-                <div class="l4d2-number-steppers" aria-hidden="true">
-                    <button type="button" class="l4d2-number-step" data-step="up" tabindex="-1">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                    </button>
-                    <button type="button" class="l4d2-number-step" data-step="down" tabindex="-1">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </button>
-                </div>
-            </div>
-        `.trim();
+    function renderNumberInputHtml(opts) {
+        return window.L4D2Number ? window.L4D2Number.renderHtml(opts) : '';
     }
-
-    document.addEventListener('click', (e) => {
-        const stepBtn = e.target.closest('.l4d2-number-field .l4d2-number-step');
-        if (!stepBtn || stepBtn.disabled) return;
-        const field = stepBtn.closest('.l4d2-number-field');
-        const input = field ? field.querySelector('input[type="number"]') : null;
-        if (!input || input.disabled) return;
-
-        const step = input.step && input.step !== 'any' ? Number(input.step) : 1;
-        const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
-        const hasMin = input.min !== '';
-        const hasMax = input.max !== '';
-        const min = hasMin ? Number(input.min) : -Infinity;
-        const max = hasMax ? Number(input.max) : Infinity;
-
-        const parsed = parseFloat(input.value);
-        const dir = stepBtn.dataset.step === 'up' ? 1 : -1;
-        let next;
-        if (!Number.isFinite(parsed)) {
-            next = dir > 0 ? (hasMin ? min : safeStep) : (hasMin ? min : 0);
-        } else {
-            next = parsed + dir * safeStep;
-        }
-        if (hasMin && next < min) next = min;
-        if (hasMax && next > max) next = max;
-
-        const nextStr = String(next);
-        if (input.value !== nextStr) {
-            input.value = nextStr;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        input.focus();
-    });
 
     function getStatusLabel(status) {
         if (status === 'running') return t('con.status.running');
@@ -659,38 +608,65 @@
 
     function renderSelectorMenu() {
         selectorMenuEl.innerHTML = `<div class="instance-selector-menu-header">${escapeHtml(t('con.switch_header'))}</div>`;
-        cachedInstances.forEach(item => {
-            const isSelected = item.key === currentInstanceKey;
-            const isRun = item.status === 'running';
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = `instance-option-item ${isSelected ? 'is-selected' : ''}`;
-            btn.setAttribute('role', 'option');
-            btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-            btn.innerHTML = `
-                <div class="instance-option-main">
-                    <span class="inst-opt-dot ${isRun ? 'is-running' : ''}"></span>
-                    <div class="inst-opt-texts">
-                        <span class="inst-opt-name">${escapeHtml(item.name)}</span>
-                        <span class="inst-opt-sub">${escapeHtml(item.key)} · ${escapeHtml(item.port)} · ${escapeHtml(getStatusLabel(item.status))}</span>
+        if (!cachedInstances.length) {
+            const emptyEl = document.createElement('div');
+            emptyEl.className = 'instance-selector-empty';
+            emptyEl.textContent = t('con.empty.menu');
+            selectorMenuEl.appendChild(emptyEl);
+        } else {
+            cachedInstances.forEach(item => {
+                const isSelected = item.key === currentInstanceKey;
+                const isRun = item.status === 'running';
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `instance-option-item ${isSelected ? 'is-selected' : ''}`;
+                btn.setAttribute('role', 'option');
+                btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+                btn.innerHTML = `
+                    <div class="instance-option-main">
+                        <span class="inst-opt-dot ${isRun ? 'is-running' : ''}"></span>
+                        <div class="inst-opt-texts">
+                            <span class="inst-opt-name">${escapeHtml(item.name)}</span>
+                            <span class="inst-opt-sub">${escapeHtml(item.key)} · ${escapeHtml(item.port)} · ${escapeHtml(getStatusLabel(item.status))}</span>
+                        </div>
                     </div>
-                </div>
-                <span class="inst-opt-check" aria-hidden="true">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                </span>
-            `;
-            btn.addEventListener('click', () => {
-                closeSelectorDropdown();
-                if (item.key === currentInstanceKey) return;
-                if (window.history && window.history.replaceState) {
-                    window.history.replaceState(null, '', `/console?instance=${encodeURIComponent(item.key)}`);
-                }
-                loadInstanceConsole(item.key);
+                    <span class="inst-opt-check" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                    </span>
+                `;
+                btn.addEventListener('click', () => {
+                    closeSelectorDropdown();
+                    if (item.key === currentInstanceKey) return;
+                    if (window.history && window.history.replaceState) {
+                        window.history.replaceState(null, '', `/console?instance=${encodeURIComponent(item.key)}`);
+                    }
+                    loadInstanceConsole(item.key);
+                });
+                selectorMenuEl.appendChild(btn);
             });
-            selectorMenuEl.appendChild(btn);
+        }
+
+        const divider = document.createElement('div');
+        divider.className = 'instance-selector-divider';
+        selectorMenuEl.appendChild(divider);
+
+        const createBtn = document.createElement('button');
+        createBtn.type = 'button';
+        createBtn.className = 'instance-selector-create-btn';
+        createBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>${escapeHtml(t('con.btn.create_instance'))}</span>
+        `;
+        createBtn.addEventListener('click', () => {
+            closeSelectorDropdown();
+            openCreateInstanceModal();
         });
+        selectorMenuEl.appendChild(createBtn);
     }
 
     selectorTriggerEl.addEventListener('click', (e) => {
@@ -788,9 +764,10 @@
         if (!termPrefs.liveStream) return;
         const ms = Math.max(2, Number(termPrefs.streamIntervalSec) || 4) * 1000;
         streamTimer = setInterval(async () => {
-            if (!currentInstance || currentInstance.status !== 'running' || document.hidden) return;
+            const activeKey = currentInstanceKey || currentInstance?.key || '';
+            if (!activeKey || !currentInstance || currentInstance.status !== 'running' || document.hidden) return;
             try {
-                const data = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/stream_tick`, {
+                const data = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/stream_tick`, {
                     method: 'POST',
                     body: JSON.stringify({ offset: currentLogOffset })
                 });
@@ -810,8 +787,54 @@
     }
 
     // --- 界面状态同步渲染 ---
+    function renderNoInstanceState() {
+        currentInstance = null;
+        currentInstanceKey = '';
+        currentLogOffset = 0;
+
+        document.getElementById('headerInstanceName').textContent = t('con.empty.title');
+        document.getElementById('headerStatusText').textContent = t('con.empty.title');
+        document.getElementById('headerStatusBadge').className = 'ui-badge ui-badge-stopped';
+        document.getElementById('headerTypeBadge').hidden = true;
+        const endpointBadgeEl = document.getElementById('headerEndpointBadge');
+        endpointBadgeEl.hidden = true;
+        document.getElementById('terminalSessionLabel').textContent = '-';
+
+        if (btnCreateInstanceEmpty) btnCreateInstanceEmpty.hidden = false;
+        btnPowerToggle.hidden = true;
+        btnRestart.hidden = true;
+        btnTerminate.hidden = true;
+        cmdInputEl.disabled = true;
+        if (cmdSubmitBtnEl) cmdSubmitBtnEl.disabled = true;
+
+        document.getElementById('basicInstanceName').textContent = t('con.empty.title');
+        const basicStatusEl = document.getElementById('basicStatusBadge');
+        basicStatusEl.textContent = t('con.empty.title');
+        basicStatusEl.className = 'ui-badge ui-badge-stopped';
+        document.getElementById('basicTypeBadge').hidden = true;
+        document.getElementById('basicStartsBadge').textContent = t('con.basic.starts', { count: 0 });
+        document.getElementById('metaExpiresAt').textContent = '-';
+        document.getElementById('metaCreatedAt').textContent = '-';
+        document.getElementById('metaLastStartedAt').textContent = '-';
+        document.getElementById('metaEncoding').textContent = '-';
+        const metaMapEl = document.getElementById('metaCurrentMap');
+        if (metaMapEl) {
+            metaMapEl.textContent = '-';
+            metaMapEl.title = '';
+        }
+        document.getElementById('metaPlayersCount').textContent = '-';
+        document.getElementById('metaInstanceId').textContent = '-';
+        document.getElementById('metaNodeId').textContent = '-';
+
+        viewportEl.innerHTML = '';
+        appendLogLines([t('con.empty.terminal_hint')], true);
+    }
+
     function renderInstanceMeta(inst) {
         currentInstance = inst;
+        if (inst && inst.key) {
+            currentInstanceKey = inst.key;
+        }
         const isRunning = inst.status === 'running';
         const statusLabel = getStatusLabel(inst.status);
         const badgeClass = isRunning ? 'ui-badge-running' : (inst.status === 'restarting' ? 'ui-badge-busy' : 'ui-badge-stopped');
@@ -825,13 +848,22 @@
         headerTypeBadgeEl.hidden = !modeTagText;
         const mapSummary = resolveInstanceMapSummary(inst);
         const endpointBadgeEl = document.getElementById('headerEndpointBadge');
+        endpointBadgeEl.hidden = false;
         endpointBadgeEl.textContent = `${inst.port} · ${mapSummary.shortLabel}`;
         endpointBadgeEl.title = `${inst.port} · ${mapSummary.fullTitle}`;
         document.getElementById('terminalSessionLabel').textContent = `screen://l4d2_manager_${inst.key} · ${inst.io_encoding}`;
 
         // 右侧启动/停止合一动态切换按钮
+        if (btnCreateInstanceEmpty) btnCreateInstanceEmpty.hidden = true;
+        btnPowerToggle.hidden = false;
+        btnRestart.hidden = false;
+        btnTerminate.hidden = false;
+        cmdInputEl.disabled = false;
+        if (cmdSubmitBtnEl) cmdSubmitBtnEl.disabled = false;
+
         const isRestarting = inst.status === 'restarting';
         btnPowerToggle.disabled = isRestarting;
+        btnRestart.disabled = isRestarting;
         btnPowerToggle.setAttribute('data-power-action', isRunning ? 'stop' : 'start');
         btnPowerToggle.className = isRunning ? 'ctrl-btn' : 'ctrl-btn ctrl-btn-start';
         btnPowerToggleIcon.innerHTML = isRunning ? ICON_STOP_SVG : ICON_PLAY_SVG;
@@ -872,6 +904,9 @@
         if (Array.isArray(data.mode_presets) && data.mode_presets.length) {
             availableModePresets = data.mode_presets;
         }
+        if (data.suggested_port) {
+            suggestedPortFromApi = String(data.suggested_port);
+        }
         cachedInstances = data.instances || [];
         renderSelectorMenu();
     }
@@ -882,10 +917,12 @@
             if (cachedInstances.length) {
                 return loadInstanceConsole(cachedInstances[0].key);
             }
+            renderNoInstanceState();
             return;
         }
         currentInstanceKey = instanceKey;
         const data = await apiRequest(`/api/console/${encodeURIComponent(instanceKey)}`);
+        currentInstanceKey = data.instance?.key || instanceKey;
         availableMaps = data.maps || availableMaps;
         if (Array.isArray(data.campaigns) && data.campaigns.length) {
             availableCampaigns = data.campaigns;
@@ -898,6 +935,322 @@
         renderInstanceMeta(data.instance);
         appendLogLines(data.instance.logs || [], true);
         await loadInstanceList();
+    }
+
+    function computeNextSuggestedPort() {
+        if (suggestedPortFromApi) return suggestedPortFromApi;
+        const used = new Set();
+        cachedInstances.forEach(item => {
+            const p = parseInt(String(item.port || '').trim(), 10);
+            if (Number.isFinite(p)) used.add(p);
+        });
+        let p = 27015;
+        while (used.has(p) && p < 65535) p++;
+        return String(p);
+    }
+
+    function getDefaultMapForMode(gamemode) {
+        const gm = String(gamemode || 'coop').trim().toLowerCase();
+        return (gm === 'survival' || gm === 'scavenge') ? 'c1m4_atrium' : 'c1m1_hotel';
+    }
+
+    function buildStartupMapOptions(gamemode) {
+        const lang = window.L4D2I18n ? window.L4D2I18n.getLang() : 'zh-CN';
+        const gm = String(gamemode || 'coop').trim().toLowerCase();
+        const isSurvOrScav = gm === 'survival' || gm === 'scavenge';
+        const options = [];
+        const seen = new Set();
+
+        if (Array.isArray(availableCampaigns) && availableCampaigns.length) {
+            availableCampaigns.forEach(camp => {
+                const campName = lang === 'en' ? (camp.title_en || camp.title_zh) : (camp.title_zh || camp.title_en);
+                const prefix = !camp.builtin ? `[${t('con.modal.maps.badge_third_party')}] ` : '';
+                const chapters = Array.isArray(camp.chapters) && camp.chapters.length
+                    ? camp.chapters
+                    : (camp.all_chapters || []);
+                if (!chapters.length) return;
+                const picks = isSurvOrScav ? chapters : [chapters[0]];
+                picks.forEach(ch => {
+                    const code = String(ch.code || '').trim();
+                    if (!code || seen.has(code.toLowerCase())) return;
+                    seen.add(code.toLowerCase());
+                    const chapTitle = lang === 'en' ? (ch.title_en || ch.title_zh) : (ch.title_zh || ch.title_en);
+                    const cleanChap = ch.index ? stripChapterNumberPrefix(chapTitle, ch.index) : chapTitle;
+                    options.push({
+                        value: code,
+                        label: `${prefix}${campName} · ${cleanChap} (${code})`
+                    });
+                });
+            });
+        }
+
+        if (!options.length) {
+            options.push(
+                { value: 'c1m1_hotel', label: '死亡中心 · 酒店 (c1m1_hotel)' },
+                { value: 'c2m1_highway', label: '黑色狂欢节 · 高速公路 (c2m1_highway)' },
+                { value: 'c3m1_plankcountry', label: '沼泽激战 · 乡村 (c3m1_plankcountry)' },
+                { value: 'c4m1_milltown_a', label: '暴风骤雨 · 密尔城 (c4m1_milltown_a)' },
+                { value: 'c5m1_waterfront', label: '教区 · 码头 (c5m1_waterfront)' }
+            );
+        }
+
+        options.push({ value: '__custom__', label: t('dash.form.map_custom') });
+        return options;
+    }
+
+    function openCreateInstanceModal() {
+        const defaultPort = computeNextSuggestedPort();
+        const defaultMode = 'coop';
+        const defaultMap = getDefaultMapForMode(defaultMode);
+        const pickerVal = defaultFutureDatetimeLocal(30);
+        const mapOptions = buildStartupMapOptions(defaultMode);
+        const initialMapSelectVal = mapOptions.some(o => o.value === defaultMap) ? defaultMap : mapOptions[0].value;
+
+        openModal(
+            t('dash.modal.create.title'),
+            `
+                <div class="modal-field-grid">
+                    <div>
+                        <label class="meta-label" for="createInstName" style="display:block;margin-bottom:6px;">${escapeHtml(t('dash.form.name'))}</label>
+                        <input type="text" id="createInstName" class="modal-input" placeholder="${escapeHtml(t('dash.form.name_ph'))}">
+                    </div>
+                    <div>
+                        <div class="modal-field-head">
+                            <label class="meta-label" for="createInstKey">${escapeHtml(t('dash.form.key'))}</label>
+                            <span class="modal-opt-tag">${escapeHtml(t('dash.form.key_opt'))}</span>
+                        </div>
+                        <input type="text" id="createInstKey" class="modal-input" placeholder="${escapeHtml(t('dash.form.key_ph', { example: `${defaultMode}_${defaultPort}` }))}">
+                    </div>
+                    <div>
+                        <label class="meta-label" for="createInstModeSelect" style="display:block;margin-bottom:6px;">${escapeHtml(t('dash.form.mode'))}</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'createInstModeSelect',
+                            value: defaultMode,
+                            options: [
+                                ...availableModePresets.map(p => ({
+                                    value: p.code || p.value,
+                                    label: getPresetModeLabel(p)
+                                })),
+                                { value: '__custom__', label: t('con.modal.settings.mode_custom') }
+                            ]
+                        })}
+                        <input
+                            type="text"
+                            id="createInstModeCustom"
+                            class="modal-input"
+                            style="margin-top:8px;display:none;"
+                            placeholder="${escapeHtml(t('con.modal.settings.mode_custom_ph'))}"
+                        >
+                    </div>
+                    <div>
+                        <label class="meta-label" for="createInstPort" style="display:block;margin-bottom:6px;">${escapeHtml(t('dash.form.port'))}</label>
+                        ${renderNumberInputHtml({
+                            id: 'createInstPort',
+                            min: 1,
+                            max: 65535,
+                            step: 1,
+                            value: defaultPort
+                        })}
+                    </div>
+                    <div>
+                        <label class="meta-label" for="createInstMapSelect" style="display:block;margin-bottom:6px;">${escapeHtml(t('dash.form.map'))}</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'createInstMapSelect',
+                            value: initialMapSelectVal,
+                            options: mapOptions
+                        })}
+                        <input
+                            type="text"
+                            id="createInstMapCustom"
+                            class="modal-input"
+                            style="margin-top:8px;display:none;"
+                            placeholder="${escapeHtml(t('dash.form.map_custom_ph'))}"
+                        >
+                    </div>
+                    <div>
+                        <label class="meta-label" for="createInstMaxPlayers" style="display:block;margin-bottom:6px;">${escapeHtml(t('dash.form.maxp'))}</label>
+                        ${renderNumberInputHtml({
+                            id: 'createInstMaxPlayers',
+                            min: 1,
+                            max: 32,
+                            step: 1,
+                            value: 8
+                        })}
+                    </div>
+                    <div>
+                        <label class="meta-label" for="createInstEncoding" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.encoding'))}</label>
+                        ${window.L4D2Select.renderHtml({
+                            id: 'createInstEncoding',
+                            value: 'UTF-8 / UTF-8',
+                            options: [
+                                { value: 'UTF-8 / UTF-8', label: 'UTF-8 / UTF-8' },
+                                { value: 'GBK / UTF-8', label: 'GBK / UTF-8' }
+                            ]
+                        })}
+                    </div>
+                    <div>
+                        <div class="modal-field-head">
+                            <label class="meta-label" for="createInstExpiresPicker">${escapeHtml(t('con.modal.settings.expires'))}</label>
+                            <label class="modal-inline-check">
+                                <input type="checkbox" id="createInstExpiresUnlimited" checked>
+                                <span>${escapeHtml(t('con.meta.unlimited'))}</span>
+                            </label>
+                        </div>
+                        <input
+                            type="datetime-local"
+                            id="createInstExpiresPicker"
+                            class="modal-input"
+                            step="1"
+                            value="${escapeHtml(pickerVal)}"
+                            disabled
+                        >
+                    </div>
+                </div>
+                <div style="margin-top:14px;">
+                    <div class="modal-field-head">
+                        <label class="meta-label" for="createInstHostname">${escapeHtml(t('dash.form.hostname'))}</label>
+                        <span class="modal-opt-tag">${escapeHtml(t('dash.form.key_opt'))}</span>
+                    </div>
+                    <input type="text" id="createInstHostname" class="modal-input" placeholder="${escapeHtml(t('dash.form.hostname_ph'))}">
+                </div>
+                <div style="margin-top:14px;">
+                    <div class="modal-field-head">
+                        <label class="meta-label" for="createInstExtraParams">${escapeHtml(t('dash.form.extra'))}</label>
+                        <span class="modal-opt-tag">${escapeHtml(t('dash.form.key_opt'))}</span>
+                    </div>
+                    <input
+                        type="text"
+                        id="createInstExtraParams"
+                        class="modal-input"
+                        placeholder="${escapeHtml(t('dash.form.extra_ph'))}"
+                    >
+                </div>
+            `,
+            `
+                <button type="button" class="ctrl-btn" id="btnCancelCreateInst">${escapeHtml(t('con.common.cancel'))}</button>
+                <button type="button" class="command-send-btn" id="btnSubmitCreateInst">${escapeHtml(t('dash.modal.create.submit'))}</button>
+            `
+        );
+
+        const nameInputEl = document.getElementById('createInstName');
+        const keyInputEl = document.getElementById('createInstKey');
+        const modeSelectEl = document.getElementById('createInstModeSelect');
+        const modeCustomEl = document.getElementById('createInstModeCustom');
+        const portInputEl = document.getElementById('createInstPort');
+        const mapSelectEl = document.getElementById('createInstMapSelect');
+        const mapCustomEl = document.getElementById('createInstMapCustom');
+        const expUnlimitedEl = document.getElementById('createInstExpiresUnlimited');
+        const expPickerEl = document.getElementById('createInstExpiresPicker');
+        let mapManuallyChanged = false;
+
+        const syncKeyPlaceholder = () => {
+            const gmRaw = modeSelectEl.value === '__custom__' ? modeCustomEl.value.trim() : modeSelectEl.value;
+            const safeGm = (gmRaw || 'coop').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'server';
+            const p = portInputEl.value.trim() || defaultPort;
+            keyInputEl.placeholder = t('dash.form.key_ph', { example: `${safeGm}_${p}` });
+        };
+
+        modeSelectEl.addEventListener('change', () => {
+            const isCustom = modeSelectEl.value === '__custom__';
+            modeCustomEl.style.display = isCustom ? 'block' : 'none';
+            if (isCustom) modeCustomEl.focus();
+            syncKeyPlaceholder();
+
+            const targetGm = isCustom ? (modeCustomEl.value.trim() || 'coop') : modeSelectEl.value;
+            if (mapSelectEl.setOptions && mapSelectEl.value !== '__custom__') {
+                const nextOpts = buildStartupMapOptions(targetGm);
+                const preferredMap = mapManuallyChanged ? mapSelectEl.value : getDefaultMapForMode(targetGm);
+                const validNext = nextOpts.some(o => o.value === preferredMap) ? preferredMap : nextOpts[0].value;
+                mapSelectEl.setOptions(nextOpts, validNext);
+            }
+        });
+
+        modeCustomEl.addEventListener('input', syncKeyPlaceholder);
+        portInputEl.addEventListener('input', syncKeyPlaceholder);
+
+        mapSelectEl.addEventListener('change', () => {
+            mapManuallyChanged = true;
+            const isCustom = mapSelectEl.value === '__custom__';
+            mapCustomEl.style.display = isCustom ? 'block' : 'none';
+            if (isCustom) mapCustomEl.focus();
+        });
+
+        expUnlimitedEl.addEventListener('change', () => {
+            const isUnlimited = expUnlimitedEl.checked;
+            expPickerEl.disabled = isUnlimited;
+            if (!isUnlimited) {
+                if (!expPickerEl.value) expPickerEl.value = defaultFutureDatetimeLocal(30);
+                expPickerEl.focus();
+            }
+        });
+
+        document.getElementById('btnCancelCreateInst').addEventListener('click', closeModal);
+        document.getElementById('btnSubmitCreateInst').addEventListener('click', async () => {
+            const name = nameInputEl.value.trim();
+            const port = portInputEl.value.trim();
+            const resolvedGamemode = modeSelectEl.value === '__custom__'
+                ? modeCustomEl.value.trim()
+                : modeSelectEl.value;
+            const resolvedMap = mapSelectEl.value === '__custom__'
+                ? mapCustomEl.value.trim()
+                : mapSelectEl.value;
+
+            if (!name || !port) {
+                showToast(t('dash.form.err_name_port'));
+                return;
+            }
+            if (!resolvedGamemode) {
+                showToast(t('dash.form.err_mode'));
+                return;
+            }
+            if (!resolvedMap) {
+                showToast(t('dash.form.err_map'));
+                return;
+            }
+
+            const resolvedExpires = expUnlimitedEl.checked
+                ? '永久有效'
+                : fromDatetimeLocalValue(expPickerEl.value);
+
+            const payload = {
+                name,
+                key: keyInputEl.value.trim(),
+                hostname: document.getElementById('createInstHostname').value.trim(),
+                gamemode: resolvedGamemode,
+                port,
+                map: resolvedMap,
+                maxplayers: document.getElementById('createInstMaxPlayers').value.trim(),
+                io_encoding: document.getElementById('createInstEncoding').value,
+                expires_at: resolvedExpires,
+                extra_params: document.getElementById('createInstExtraParams').value.trim()
+            };
+
+            const submitBtn = document.getElementById('btnSubmitCreateInst');
+            submitBtn.disabled = true;
+            try {
+                const res = await apiRequest('/api/console/instances', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+                closeModal();
+                showToast(res.message);
+                const newKey = res.instance?.key;
+                if (newKey) {
+                    if (window.history && window.history.replaceState) {
+                        window.history.replaceState(null, '', `/console?instance=${encodeURIComponent(newKey)}`);
+                    }
+                    await loadInstanceConsole(newKey);
+                } else {
+                    await loadInstanceConsole('');
+                }
+            } catch (err) {
+                showToast(err.message);
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+
+        queueMicrotask(() => nameInputEl.focus());
     }
 
     // --- 电源操作（含停止 / 强制终止二次确认） ---
@@ -926,8 +1279,11 @@
             renderInstanceMeta({ ...currentInstance, status: 'restarting' });
         }
 
+        const activeKey = currentInstanceKey || currentInstance?.key || '';
+        if (!activeKey) return;
+
         try {
-            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/power`, {
+            const res = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/power`, {
                 method: 'POST',
                 body: JSON.stringify({ operation, offset: currentLogOffset })
             });
@@ -940,7 +1296,7 @@
             await loadInstanceList();
         } catch (err) {
             showToast(err.message);
-            await loadInstanceConsole(currentInstanceKey);
+            await loadInstanceConsole(activeKey);
         }
     }
 
@@ -963,8 +1319,11 @@
             return;
         }
 
+        const activeKey = currentInstanceKey || currentInstance?.key || '';
+        if (!activeKey) return;
+
         try {
-            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/command`, {
+            const res = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/command`, {
                 method: 'POST',
                 body: JSON.stringify({ command: cmd, offset: currentLogOffset })
             });
@@ -1168,11 +1527,13 @@
         },
 
         // 2. 玩家查询与管理（查询 / 踢出 / 封禁与解封 / 添加与移除管理员）
-        async players(initialTab = 'online') {
-            if (!currentInstanceKey) return;
+        async players(initialTab = null) {
+            const instKey = currentInstanceKey || currentInstance?.key || '';
+            if (!instKey) return;
 
-            let activeTab = initialTab;
+            let activeTab = initialTab || 'online';
             let stateData = {
+                is_running: currentInstance?.status === 'running',
                 players: [],
                 admins: [],
                 bans: [],
@@ -1188,7 +1549,7 @@
             ];
 
             async function fetchPlayersData() {
-                const data = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players`);
+                const data = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players`);
                 if (typeof data.log_offset === 'number') {
                     currentLogOffset = data.log_offset;
                 }
@@ -1387,6 +1748,9 @@
                 const bans = stateData.bans || [];
                 const inst = stateData.instance || currentInstance || {};
                 const smInstalled = Boolean(stateData.sm_installed);
+                const isRunning = stateData.is_running !== undefined
+                    ? Boolean(stateData.is_running)
+                    : inst.status === 'running';
 
                 let tabBodyHtml = '';
                 if (activeTab === 'online') {
@@ -1488,7 +1852,20 @@
                         `).join('')
                         : `<tr><td colspan="4" style="padding:22px;text-align:center;color:var(--text-secondary);">${escapeHtml(t('con.modal.players.bans_empty'))}</td></tr>`;
 
+                    const quickBanDurationOptions = isRunning
+                        ? [
+                            { value: '0', label: t('con.modal.players.ban_perm') },
+                            { value: '30', label: t('con.modal.players.ban_30m') },
+                            { value: '60', label: t('con.modal.players.ban_1h') },
+                            { value: '1440', label: t('con.modal.players.ban_1d') },
+                            { value: '10080', label: t('con.modal.players.ban_7d') }
+                        ]
+                        : [
+                            { value: '0', label: t('con.modal.players.ban_perm') }
+                        ];
+
                     tabBodyHtml = `
+                        ${!isRunning ? `<div class="modal-hint-banner modal-hint-banner--info">${escapeHtml(t('con.modal.players.offline_ban_hint'))}</div>` : ''}
                         <div class="modal-table-wrap">
                             <table class="modal-table">
                                 <thead>
@@ -1509,13 +1886,7 @@
                                 ${window.L4D2Select.renderHtml({
                                     id: 'quickBanMinutes',
                                     value: '0',
-                                    options: [
-                                        { value: '0', label: t('con.modal.players.ban_perm') },
-                                        { value: '30', label: t('con.modal.players.ban_30m') },
-                                        { value: '60', label: t('con.modal.players.ban_1h') },
-                                        { value: '1440', label: t('con.modal.players.ban_1d') },
-                                        { value: '10080', label: t('con.modal.players.ban_7d') }
-                                    ]
+                                    options: quickBanDurationOptions
                                 })}
                                 <input type="text" id="quickBanReason" class="modal-input" placeholder="${escapeHtml(t('con.modal.players.ban_reason_ph'))}">
                                 <button type="button" class="ctrl-btn ctrl-btn-terminate" id="btnQuickBan">${escapeHtml(t('con.modal.players.ban'))}</button>
@@ -1574,7 +1945,7 @@
                         const p = players[Number(btn.getAttribute('data-kick-idx'))];
                         if (!p) return;
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/kick`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/kick`, {
                                 method: 'POST',
                                 body: JSON.stringify({ userid: p.userid, name: p.name })
                             });
@@ -1599,7 +1970,7 @@
                         const form = await promptBanDialog(p);
                         if (!form) return;
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/ban`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/ban`, {
                                 method: 'POST',
                                 body: JSON.stringify({
                                     steam_id: form.steam_id,
@@ -1631,7 +2002,7 @@
                         const form = await promptAdminDialog(p);
                         if (!form) return;
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/admin`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/admin`, {
                                 method: 'POST',
                                 body: JSON.stringify(form)
                             });
@@ -1661,7 +2032,7 @@
                         });
                         if (!ok) return;
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/admin/remove`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/admin/remove`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid })
                             });
@@ -1690,7 +2061,7 @@
                         }
                         const [immStr, flags] = roleVal.split(':');
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/admin`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/admin`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid, immunity: Number(immStr) || 99, flags: flags || 'z', remark })
                             });
@@ -1712,7 +2083,7 @@
                     btn.addEventListener('click', async () => {
                         const sid = btn.getAttribute('data-unban-sid');
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/unban`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/unban`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid })
                             });
@@ -1739,7 +2110,7 @@
                             return;
                         }
                         try {
-                            const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/players/ban`, {
+                            const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/ban`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid, minutes, reason })
                             });
@@ -1758,6 +2129,13 @@
             }
 
             await fetchPlayersData();
+            if (!initialTab) {
+                const inst = stateData.instance || currentInstance || {};
+                const isRunning = stateData.is_running !== undefined
+                    ? Boolean(stateData.is_running)
+                    : inst.status === 'running';
+                activeTab = isRunning ? 'online' : 'admins';
+            }
             renderPlayersModal();
         },
 
@@ -1829,7 +2207,9 @@
 
         // 4. 计划任务
         async tasks() {
-            const data = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}`);
+            const instKey = currentInstanceKey || currentInstance?.key || '';
+            if (!instKey) return;
+            const data = await apiRequest(`/api/console/${encodeURIComponent(instKey)}`);
             const tasks = data.instance.tasks || [];
             const listHtml = tasks.map(taskItem => `
                 <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid var(--border-default);border-radius:8px;margin-bottom:8px;background:var(--bg-secondary);">
@@ -1875,7 +2255,7 @@
 
             modalBody.querySelectorAll('[data-toggle-task]').forEach(btn => {
                 btn.onclick = async () => {
-                    await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/tasks`, {
+                    await apiRequest(`/api/console/${encodeURIComponent(instKey)}/tasks`, {
                         method: 'POST',
                         body: JSON.stringify({ op: 'toggle', id: btn.getAttribute('data-toggle-task') })
                     });
@@ -1884,7 +2264,7 @@
             });
             modalBody.querySelectorAll('[data-del-task]').forEach(btn => {
                 btn.onclick = async () => {
-                    await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/tasks`, {
+                    await apiRequest(`/api/console/${encodeURIComponent(instKey)}/tasks`, {
                         method: 'POST',
                         body: JSON.stringify({ op: 'delete', id: btn.getAttribute('data-del-task') })
                     });
@@ -1897,7 +2277,7 @@
                 const action = document.getElementById('newTaskAction').value;
                 const payload = document.getElementById('newTaskPayload').value.trim();
                 if (!name || !cron) return;
-                await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/tasks`, {
+                await apiRequest(`/api/console/${encodeURIComponent(instKey)}/tasks`, {
                     method: 'POST',
                     body: JSON.stringify({ op: 'add', name, cron, action, payload })
                 });
@@ -1907,9 +2287,10 @@
 
         // 5. 切换地图（支持识别三方图名称及切换至具体章节）
         async maps() {
-            if (!currentInstanceKey) return;
+            const instKey = currentInstanceKey || currentInstance?.key || '';
+            if (!instKey) return;
 
-            const mapData = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/maps`);
+            const mapData = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/maps`);
             let campaigns = Array.isArray(mapData.campaigns) ? mapData.campaigns : availableCampaigns;
             availableCampaigns = campaigns;
             if (Array.isArray(mapData.maps)) {
@@ -2175,8 +2556,9 @@
 
                 const selCodeLow = String(selectedMapCode || '').trim().toLowerCase();
                 chapListEl.innerHTML = chapters.map(ch => {
-                    const isSelected = ch.code.toLowerCase() === selCodeLow;
-                    const isCurrent = ch.code.toLowerCase() === currentMapLow;
+                    const chCodeLow = String(ch.code || '').toLowerCase();
+                    const isSelected = chCodeLow === selCodeLow;
+                    const isCurrent = chCodeLow === currentMapLow;
                     const chTitle = getChapterTitle(ch);
                     return `
                         <button type="button" class="map-chapter-item ${isSelected ? 'active' : ''}" data-chapter-code="${escapeHtml(ch.code)}" role="option" aria-selected="${isSelected ? 'true' : 'false'}">
@@ -2263,7 +2645,7 @@
                 campListEl.innerHTML = visibleCampaigns.map(camp => {
                     const isSelected = camp.id === selectedCampaignId;
                     const pool = camp.all_chapters || camp.chapters || [];
-                    const hasCurrent = pool.some(ch => ch.code.toLowerCase() === currentMapLow);
+                    const hasCurrent = pool.some(ch => String(ch.code || '').toLowerCase() === currentMapLow);
                     const chCount = getChaptersPool(camp, showAllChapters).length;
                     const titleText = getCampTitle(camp);
                     const subText = getCampSubtitle(camp);
@@ -2308,7 +2690,7 @@
                 if (!mapCode) return;
                 btnApplyEl.disabled = true;
                 try {
-                    const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/maps/switch`, {
+                    const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/maps/switch`, {
                         method: 'POST',
                         body: JSON.stringify({ map: mapCode, offset: currentLogOffset })
                     });
@@ -2380,7 +2762,7 @@
                 btnReloadEl.disabled = true;
                 btnReloadTextEl.textContent = t('con.modal.maps.reloading');
                 try {
-                    const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/maps/reload`, {
+                    const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/maps/reload`, {
                         method: 'POST',
                         body: JSON.stringify({ offset: currentLogOffset })
                     });
@@ -2468,8 +2850,14 @@
                             >
                         </div>
                         <div>
-                            <label class="meta-label" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.port'))}</label>
-                            <input type="text" id="setInstPort" class="modal-input" value="${escapeHtml(currentInstance.port)}">
+                            <label class="meta-label" for="setInstPort" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.port'))}</label>
+                            ${renderNumberInputHtml({
+                                id: 'setInstPort',
+                                min: 1,
+                                max: 65535,
+                                step: 1,
+                                value: currentInstance.port
+                            })}
                         </div>
                         <div>
                             <label class="meta-label" for="setInstMaxPlayers" style="display:block;margin-bottom:6px;">${escapeHtml(t('con.modal.settings.maxp'))}</label>
@@ -2574,8 +2962,10 @@
                     hostname: document.getElementById('setInstHostname').value.trim(),
                     extra_params: document.getElementById('setInstExtraParams').value.trim()
                 };
+                const activeKey = currentInstanceKey || currentInstance?.key || '';
+                if (!activeKey) return;
                 try {
-                    const res = await apiRequest(`/api/console/${encodeURIComponent(currentInstanceKey)}/settings`, {
+                    const res = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/settings`, {
                         method: 'PUT',
                         body: JSON.stringify(payload)
                     });
@@ -2599,6 +2989,11 @@
         tile.addEventListener('click', () => {
             const mod = tile.getAttribute('data-module');
             if (!moduleHandlers[mod]) return;
+            const hasActiveInstance = Boolean(currentInstanceKey || currentInstance);
+            if (!hasActiveInstance && mod !== 'configs' && mod !== 'terminal') {
+                openCreateInstanceModal();
+                return;
+            }
             Promise.resolve(moduleHandlers[mod]()).catch(err => {
                 showToast(err?.message || String(err));
             });
@@ -2606,6 +3001,9 @@
     });
 
     // 绑定控制栏按钮与终端工具条
+    if (btnCreateInstanceEmpty) {
+        btnCreateInstanceEmpty.addEventListener('click', () => openCreateInstanceModal());
+    }
     btnPowerToggle.addEventListener('click', () => {
         const nextOp = btnPowerToggle.getAttribute('data-power-action') || 'start';
         triggerPowerAction(nextOp);
@@ -2630,7 +3028,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `console_${currentInstanceKey}_${Date.now()}.log`;
+        a.download = `console_${currentInstanceKey || 'empty'}_${Date.now()}.log`;
         a.click();
         URL.revokeObjectURL(url);
     });
@@ -2640,15 +3038,25 @@
     });
     scrollPillEl.addEventListener('click', () => scrollToBottom(true));
 
+    function syncDocumentTitle() {
+        document.title = `${t('page.console')} - ${t('nav.brand')}`;
+    }
+
     // 多语言切换时即时刷新动态状态文案
     window.addEventListener('l4d2:langchange', () => {
+        syncDocumentTitle();
         syncStreamButtonText();
-        if (currentInstance) renderInstanceMeta(currentInstance);
+        if (currentInstance) {
+            renderInstanceMeta(currentInstance);
+        } else if (!currentInstanceKey && !cachedInstances.length) {
+            renderNoInstanceState();
+        }
         renderSelectorMenu();
     });
 
     // 初始化启动
     if (window.feather) feather.replace();
+    syncDocumentTitle();
     applyTerminalPrefs();
     loadInstanceConsole(currentInstanceKey).catch(err => {
         appendLogLines([`[ERROR] ${err.message}`], true);
