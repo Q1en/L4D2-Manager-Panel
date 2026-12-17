@@ -3,7 +3,8 @@
 一个现代化、响应式的 Left 4 Dead 2 服务器可视化管理面板。它通过一个简洁的 Web 界面，简化了服务器的部署、配置、实例管理和插件安装等操作，专为服主设计。
 
 仪表盘界面截图：
-<img width="2548" height="1411" alt="screenshot-1753721219912" src="https://github.com/user-attachments/assets/16df34ef-a0fb-4e76-a321-bd7abefcc4ce" />
+
+![仪表盘界面截图](https://github.com/user-attachments/assets/b899caa3-dd84-45f8-9e53-9a090c59d85b)
 
 ## ✨ 功能特性
 
@@ -69,21 +70,11 @@
 
 ### 1\. 服务器实例配置
 
-你可以在 `app/L4D2_Manager_API.sh` 脚本中定义多个服务器实例。
-在 `ServerInstances` 关联数组中添加或修改条目：
+服务器实例现已支持在 Web 管理面板（仪表盘或实例控制台）中动态创建、编辑与控制，配置自动持久化保存至 `app/logs/instances_console_state.json`，无需手动修改脚本：
 
-```bash
-declare -A ServerInstances=(
-    ["主服_战役"]="
-        Port=27015
-        HostName='[CN] My L4D2 Campaign Server'
-        MaxPlayers=8
-        StartMap='c1m1_hotel'
-        ExtraParams='+sv_gametypes \"coop,realism,survival\"'
-    "
-    # 在这里添加更多实例...
-)
-```
+  - **原生 PTY 会话管理**: 每个实例由 `PtyInstanceManager` 分配独立伪终端（`pty.openpty()`）并置于独立进程组中运行，支持平滑停机（`quit`）与进程树级强制终止（`SIGTERM` → `SIGKILL`）。
+  - **数组传参安全启动**: 以 `list[str]` 数组形式直接启动 `./srcds_run`（`shell=False`），原生支持含空格/特殊字符的 `HostName` 以及带引号的 `ExtraParams`（基于 `shlex.split` 解析）。
+  - **实时 SSE 控制台**: 控制台输出实时双写至内存环形缓冲与 `app/logs/console_<key>.log`，通过 Server-Sent Events (`EventSource`) 毫秒级推送至浏览器终端。
 
 ### 2\. 插件和 SourceMod 配置
 
@@ -94,7 +85,7 @@ declare -A ServerInstances=(
 
   - **后端**: Flask
   - **前端**: 原生 HTML/CSS/JavaScript, [SweetAlert2](https://sweetalert2.github.io/), [Feather Icons](https://feathericons.com/)
-  - **核心逻辑**: Bash Script (`screen` 用于会话管理)
+  - **核心逻辑**: Python 原生 PTY + 内存流式环形缓冲管理实例会话；Bash Script 负责 SteamCMD 部署、SourceMod/插件收据式安装与文件管理
   - **容器化**: Docker / Docker Compose
 
 ## 📁 目录结构
@@ -102,23 +93,44 @@ declare -A ServerInstances=(
 ```
 .
 ├── app/
-│   ├── L4D2_Manager_API.sh     # 核心功能的 Shell 脚本
-│   ├── app.py                  # Flask 应用主文件
-│   ├── logger.py               # 日志记录器
-│   ├── requirements.txt        # Python 依赖
-│   ├── Available_Plugins/      # 存放可用插件
-│   ├── Installed_Receipts/     # 插件安装回执，请勿修改
-│   ├── SourceMod_Installers/   # 存放插件平台安装包
-│   ├── logs/                   # 存放日志
+│   ├── app.py                          # Flask 应用主入口
+│   ├── pty_manager.py                  # 原生 PTY 实例进程管理器与内存流式日志缓冲
+│   ├── console_routes.py               # 实例控制台、玩家管理、地图切换与 SSE 实时流路由
+│   ├── l4d2_maps.py                    # 官方与三方 VPK 地图战役解析模块
+│   ├── settings_routes.py              # 面板设置路由
+│   ├── logger.py                       # 操作审计日志记录器
+│   ├── L4D2_Manager_API.sh             # 部署、插件、SourceMod 与文件管理脚本
+│   ├── requirements.txt                # Python 依赖
+│   ├── Available_Plugins/              # 存放可用插件
+│   ├── Installed_Receipts/             # 插件安装回执，请勿修改
+│   ├── SourceMod_Installers/           # 存放插件平台安装包
+│   ├── logs/                           # 运行状态与日志 (操作审计、实例状态、控制台历史日志)
 │   ├── static/
-│   │   └── style.css           # 全局样式表
+│   │   ├── console.css                 # 实例控制台页面样式表
+│   │   ├── custom_select.css           # 全站自定义下拉选择框组件样式表
+│   │   ├── custom_select.js            # 全站自定义下拉选择框组件脚本
+│   │   ├── i18n.js                     # 前端多语言国际化 (中/英) 脚本
+│   │   ├── navigation.css              # 双导航模式 (卡片 / 顶部导航栏) 样式表
+│   │   ├── navigation.js               # 导航模式切换与交互脚本
+│   │   ├── settings.css                # 系统设置页面样式表
+│   │   ├── settings.js                 # 模块化系统设置前端逻辑脚本
+│   │   └── style.css                   # 全局基础样式表
 │   └── templates/
-│       ├── dashboard.html      # 仪表盘页面
-│       ├── login.html          # 登录页面
-│       ├── logs.html           # 日志页面
-│       └── plugins.html        # 插件管理页面
-├── docker-compose.yml          # Docker Compose 配置文件
-└── Dockerfile                  # Docker 镜像定义文件
+│       ├── _global_navbar.html         # 顶部全局导航栏公共片段
+│       ├── _head_nav.html              # 导航模式与语言首屏防闪烁内联脚本
+│       ├── _nav_mode_switcher.html     # 导航设置入口包装片段
+│       ├── _settings_nav_btn.html      # 系统设置跳转按钮公共片段
+│       ├── console.html                # 实例控制台与实时 SSE 终端页面
+│       ├── dashboard.html              # 仪表盘页面
+│       ├── files.html                  # 服务器文件管理页面
+│       ├── login.html                  # 登录页面
+│       ├── logs.html                   # 操作日志页面
+│       ├── plugins.html                # 插件管理页面
+│       └── settings.html               # 系统设置页面
+├── docker-compose.yml                  # Docker Compose 配置文件
+├── Dockerfile                          # Docker 镜像定义文件
+├── LICENSE                             # 开源许可证文件
+└── README.md                           # 项目说明文档
 ```
 
 ## 🤝 贡献
