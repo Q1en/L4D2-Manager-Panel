@@ -212,8 +212,127 @@ function Resolve-Path() {
 }
 
 # --- JSON生成辅助函数 ---
+# 按原始字节读取并依次尝试 UTF-8 / GB18030 解码，均失败时使用替换符兜底，保证输出合法 JSON 字符串
 json_escape() {
-    printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
+    printf '%s' "$1" | python3 -c '
+import json, sys
+raw = sys.stdin.buffer.read()
+text = None
+for enc in ("utf-8", "gb18030"):
+    try:
+        text = raw.decode(enc)
+        break
+    except UnicodeDecodeError:
+        continue
+if text is None:
+    text = raw.decode("utf-8", "replace")
+print(json.dumps(text))
+'
+}
+
+# 安全解压 zip：对无 UTF-8 标志的条目按 CP437 还原原始字节并尝试 UTF-8 / GB18030 解码；
+# 拒绝空字节、绝对路径、盘符路径、.. 路径穿越、符号链接条目以及越界符号链接写入；
+# 同名文件覆盖写入，Unix 归档安全保留可执行位。
+# 用法: Unzip-Safe <zip文件> <目标目录>，成功返回 0，任一条目失败返回 1
+function Unzip-Safe() {
+    python3 - "$1" "$2" <<'PYEOF'
+import os, shutil, stat, sys, zipfile, zlib
+
+zip_path, dest = sys.argv[1], sys.argv[2]
+dest = os.path.realpath(dest)
+os.makedirs(dest, exist_ok=True)
+
+def entry_name(info):
+    if info.flag_bits & 0x800:                     # 条目自带 UTF-8 标志，zipfile 已正确解码
+        return info.orig_filename
+    try:
+        raw = info.orig_filename.encode("cp437")   # 无标志条目按 CP437 还原出 zip 内原始字节
+    except UnicodeEncodeError:
+        return info.orig_filename
+    for enc in ("utf-8", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+def is_within_dest(path):
+    try:
+        return os.path.commonpath([dest, os.path.realpath(path)]) == dest
+    except ValueError:
+        return False
+
+try:
+    zf = zipfile.ZipFile(zip_path)
+except (zipfile.BadZipFile, OSError) as e:
+    print("错误: 无法读取 zip 文件: %s" % e, file=sys.stderr)
+    sys.exit(1)
+
+failed = 0
+with zf:
+    for info in zf.infolist():
+        raw_name = entry_name(info)
+        if "\x00" in raw_name:
+            print("跳过含非法空字节的条目: %r" % raw_name, file=sys.stderr)
+            failed += 1
+            continue
+
+        norm_name = raw_name.replace("\\", "/")
+        is_dir = info.is_dir() or norm_name.endswith("/")
+
+        raw_parts = norm_name.split("/")
+        has_drive = bool(
+            raw_parts
+            and len(raw_parts[0]) == 2
+            and raw_parts[0][0].isalpha()
+            and raw_parts[0][1] == ":"
+        )
+        if norm_name.startswith("/") or has_drive or any(p == ".." for p in raw_parts):
+            print("跳过危险路径条目: %s" % norm_name, file=sys.stderr)
+            failed += 1
+            continue
+
+        parts = [p for p in raw_parts if p not in ("", ".")]
+        if not parts:
+            if not is_dir:
+                print("跳过异常空名条目: %r" % info.orig_filename, file=sys.stderr)
+                failed += 1
+            continue
+
+        unix_mode = info.external_attr >> 16
+        if info.create_system == 3 and stat.S_ISLNK(unix_mode):
+            print("跳过符号链接条目: %s" % norm_name, file=sys.stderr)
+            failed += 1
+            continue
+
+        target = os.path.join(dest, *parts)
+        parent = os.path.dirname(target)
+
+        if not is_within_dest(parent) or not is_within_dest(target):
+            print("跳过越界路径条目: %s" % norm_name, file=sys.stderr)
+            failed += 1
+            continue
+
+        try:
+            if is_dir:
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(parent, exist_ok=True)
+            if os.path.islink(target):
+                os.unlink(target)
+            with zf.open(info) as src, open(target, "wb") as out:
+                shutil.copyfileobj(src, out, 1024 * 1024)
+            if info.create_system == 3:
+                perm = unix_mode & 0o777
+                if perm & 0o111:
+                    os.chmod(target, (perm & 0o755) | 0o600)
+        except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error) as e:
+            print("解压条目失败 %s: %s" % (norm_name, e), file=sys.stderr)
+            failed += 1
+
+if failed:
+    sys.exit(1)
+PYEOF
 }
 
 # --- API 调用入口 ---
@@ -280,25 +399,101 @@ case "$ACTION" in
         if [ ! -d "$REAL_TARGET_PATH" ]; then
             echo "{\"success\": false, \"error\": \"目录不存在: $REAL_TARGET_PATH\"}" >&2; exit 1
         fi
-        
-        json_parts=""
-        shopt -s nullglob
-        for f in "$REAL_TARGET_PATH"/*; do
-            filename=$(basename "$f")
-            filesize=$(du -sh "$f" | awk '{print $1}')
-            filetype="file"
-            if [ -d "$f" ]; then filetype="directory"; fi
-            modtime=$(date -r "$f" +"%Y-%m-%d %H:%M:%S")
 
-            file_json="{\"name\": $(json_escape "$filename"), \"size\": \"$filesize\", \"type\": \"$filetype\", \"mtime\": \"$modtime\"}"
-            if [ -z "$json_parts" ]; then
-                json_parts="$file_json"
+        # 批量采集目录元数据，避免逐条目派生子进程：
+        # 1. du -shl0 --files0-from=- 批量获取人类可读大小（NUL 分隔抗换行，-l 保留硬链接条目）
+        # 2. LC_ALL=C stat -c '%y' 经 xargs -0 -r 批量获取固定格式修改时间
+        # 3. iconv 整批校验 UTF-8；全部合法时走纯 Bash JSON 转义，含非 UTF-8 字节时单次批量调用 python3 解码转义
+        shopt -s nullglob
+        entries=("${REAL_TARGET_PATH%/}"/*)
+        count=${#entries[@]}
+        names_ok=1
+        du_recs=()
+        stat_mtimes=()
+        escaped_names=()
+
+        if [ "$count" -gt 0 ]; then
+            mapfile -d '' -t du_recs < <(printf '%s\0' "${entries[@]}" | du -shl0 --files0-from=- 2>/dev/null)
+            mapfile -t stat_mtimes < <(printf '%s\0' "${entries[@]}" | LC_ALL=C xargs -0 -r stat -c '%y' -- 2>/dev/null)
+            if command -v iconv >/dev/null 2>&1; then
+                printf '%s\0' "$1" "${entries[@]}" | iconv -f utf-8 -t utf-8 >/dev/null 2>&1 || names_ok=0
             else
-                json_parts="$json_parts,$file_json"
+                names_ok=0
             fi
+        elif [ -n "$1" ]; then
+            if command -v iconv >/dev/null 2>&1; then
+                printf '%s' "$1" | iconv -f utf-8 -t utf-8 >/dev/null 2>&1 || names_ok=0
+            else
+                names_ok=0
+            fi
+        fi
+
+        if [ "$names_ok" -eq 0 ]; then
+            mapfile -t escaped_names < <(
+                printf '%s\0' "$1" "${entries[@]}" | python3 -c '
+import json, os, sys
+items = sys.stdin.buffer.read().split(b"\0")[:-1]
+for idx, raw in enumerate(items):
+    data = raw if idx == 0 else os.path.basename(raw)
+    text = None
+    for enc in ("utf-8", "gb18030"):
+        try:
+            text = data.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        text = data.decode("utf-8", "replace")
+    print(json.dumps(text))
+'
+            )
+            jpath="${escaped_names[0]:-\"\"}"
+        elif [[ "$1" == *[[:cntrl:]]* ]]; then
+            jpath=$(json_escape "$1")
+        else
+            jpath=${1//\\/\\\\}
+            jpath="\"${jpath//\"/\\\"}\""
+        fi
+
+        frags=()
+        i=0
+        for f in "${entries[@]}"; do
+            if [ -d "$f" ]; then jtype="directory"; else jtype="file"; fi
+            mtime="${stat_mtimes[i]:-}"
+            mtime="${mtime:0:19}"
+            du_rec="${du_recs[i]:-}"
+            if [ -n "$du_rec" ]; then
+                size="${du_rec%%$'\t'*}"
+            else
+                size="?"
+            fi
+
+            if [ "$names_ok" -eq 0 ]; then
+                jname="${escaped_names[i+1]}"
+            else
+                name="${f##*/}"
+                if [[ "$name" == *[[:cntrl:]]* ]]; then
+                    jname=$(json_escape "$name")
+                else
+                    jname=${name//\\/\\\\}
+                    jname="\"${jname//\"/\\\"}\""
+                fi
+            fi
+
+            frags+=("{\"name\": $jname, \"size\": \"$size\", \"type\": \"$jtype\", \"mtime\": \"$mtime\"}")
+            i=$((i + 1))
         done
-        
-        echo "{\"path\": $(json_escape "$1"), \"files\": [$json_parts], \"success\": true}"
+
+        if [ "$count" -gt 0 ]; then
+            old_ifs="$IFS"
+            IFS=,
+            joined="${frags[*]}"
+            IFS="$old_ifs"
+        else
+            joined=""
+        fi
+        unset frags
+        echo "{\"path\": $jpath, \"files\": [$joined], \"success\": true}"
         ;;
 
     get_file_content)
@@ -425,19 +620,18 @@ case "$ACTION" in
     
     unzip_file)
         if ! Resolve-Path "$1"; then exit 1; fi
-        
-        local target_dir
+
         target_dir=$(dirname "$REAL_TARGET_PATH")
 
         if [ ! -f "$REAL_TARGET_PATH" ]; then
             echo "错误: 文件不存在: '$REAL_TARGET_PATH'" >&2; exit 1
         fi
 
-        local output
-        local exit_code
-        local success=false
+        output=""
+        exit_code=0
+        success=false
 
-        case "$REAL_TARGET_PATH" in
+        case "${REAL_TARGET_PATH,,}" in
             *.tar.gz|*.tgz)
                 output=$(tar -xzf "$REAL_TARGET_PATH" -C "$target_dir" 2>&1)
                 exit_code=$?
@@ -454,9 +648,9 @@ case "$ACTION" in
                 if [ "$exit_code" -eq 0 ]; then success=true; fi
                 ;;
             *.zip)
-                output=$(unzip -o "$REAL_TARGET_PATH" -d "$target_dir" 2>&1)
+                output=$(Unzip-Safe "$REAL_TARGET_PATH" "$target_dir" 2>&1)
                 exit_code=$?
-                if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 1 ]; then success=true; fi
+                if [ "$exit_code" -eq 0 ]; then success=true; fi
                 ;;
             *.rar)
                 output=$(unrar x -o+ "$REAL_TARGET_PATH" "$target_dir" 2>&1)
