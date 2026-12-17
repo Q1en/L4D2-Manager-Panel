@@ -365,7 +365,11 @@
         ...defaultTermPrefs,
         ...JSON.parse(localStorage.getItem('l4d2_console_prefs') || '{}')
     };
-    let streamTimer = null;
+    let metaSyncTimer = null;
+    let logEventSource = null;
+    let logEventSourceKey = '';
+    let sseReconnectTimer = null;
+    let pendingForceScroll = false;
 
     // DOM 引用
     const selectorDropdownEl = document.getElementById('instanceSelectorDropdown');
@@ -741,6 +745,149 @@
         }
     }
 
+    function isSseOpenForCurrent() {
+        return Boolean(
+            logEventSource
+            && logEventSourceKey === currentInstanceKey
+            && logEventSource.readyState === EventSource.OPEN
+        );
+    }
+
+    function consumeActionLogs(res, reqOffset, forceScroll = true) {
+        if (!res) return;
+        const nextOffset = typeof res.log_offset === 'number' ? res.log_offset : null;
+        const lines = Array.isArray(res.new_logs) ? res.new_logs : [];
+
+        if (nextOffset !== null && nextOffset <= currentLogOffset) {
+            if (forceScroll) scrollToBottom(true);
+            return;
+        }
+        if (
+            typeof reqOffset === 'number'
+            && currentLogOffset > reqOffset
+            && nextOffset !== null
+            && currentLogOffset < nextOffset
+            && isSseOpenForCurrent()
+        ) {
+            if (forceScroll) pendingForceScroll = true;
+            return;
+        }
+        if (nextOffset !== null) {
+            currentLogOffset = nextOffset;
+        }
+        if (lines.length) {
+            appendLogLines(lines, forceScroll);
+        } else if (forceScroll) {
+            scrollToBottom(true);
+        }
+    }
+
+    function closeLogStream() {
+        if (sseReconnectTimer) {
+            clearTimeout(sseReconnectTimer);
+            sseReconnectTimer = null;
+        }
+        if (logEventSource) {
+            logEventSource.onmessage = null;
+            logEventSource.onerror = null;
+            try {
+                logEventSource.close();
+            } catch (_) {
+                // ignore close errors
+            }
+            logEventSource = null;
+        }
+        logEventSourceKey = '';
+    }
+
+    function connectLogStream() {
+        const activeKey = currentInstanceKey || currentInstance?.key || '';
+        if (!termPrefs.liveStream || !activeKey) {
+            closeLogStream();
+            return;
+        }
+        if (typeof window.EventSource !== 'function') {
+            return;
+        }
+        if (
+            logEventSource
+            && logEventSourceKey === activeKey
+            && logEventSource.readyState !== EventSource.CLOSED
+        ) {
+            return;
+        }
+
+        closeLogStream();
+        const streamUrl = `/api/console/${encodeURIComponent(activeKey)}/stream?offset=${encodeURIComponent(currentLogOffset)}`;
+        const es = new EventSource(streamUrl);
+        logEventSource = es;
+        logEventSourceKey = activeKey;
+
+        es.onmessage = (ev) => {
+            if (logEventSource !== es || activeKey !== (currentInstanceKey || currentInstance?.key || '')) {
+                closeLogStream();
+                return;
+            }
+            let payload;
+            try {
+                payload = JSON.parse(ev.data);
+            } catch (_) {
+                return;
+            }
+            if (!payload || typeof payload !== 'object') return;
+
+            if (payload.type === 'log') {
+                if (typeof payload.log_offset === 'number' && payload.log_offset <= currentLogOffset) {
+                    if (pendingForceScroll) {
+                        pendingForceScroll = false;
+                        scrollToBottom(true);
+                    }
+                    return;
+                }
+                if (typeof payload.log_offset === 'number') {
+                    currentLogOffset = payload.log_offset;
+                }
+                if (Array.isArray(payload.lines) && payload.lines.length) {
+                    const shouldForce = pendingForceScroll;
+                    pendingForceScroll = false;
+                    appendLogLines(payload.lines, shouldForce);
+                }
+            } else if (payload.type === 'status') {
+                if (typeof payload.log_offset === 'number' && payload.log_offset > currentLogOffset) {
+                    currentLogOffset = payload.log_offset;
+                }
+                if (currentInstance && payload.status && currentInstance.status !== payload.status) {
+                    const nextMeta = {
+                        ...currentInstance,
+                        status: payload.status,
+                        ...(payload.status !== 'running' ? { players_online: 0, players: [] } : {})
+                    };
+                    renderInstanceMeta(nextMeta);
+                    loadInstanceList().catch(() => {});
+                }
+            } else if (payload.type === 'connected') {
+                if (typeof payload.log_offset === 'number' && currentLogOffset === 0 && payload.log_offset > 0) {
+                    currentLogOffset = payload.log_offset;
+                }
+            }
+        };
+
+        es.onerror = () => {
+            if (logEventSource !== es) return;
+            // EventSource 在 CONNECTING 状态下会自动携带 Last-Event-ID 重连；
+            // 若进入 CLOSED 状态（如临时网络故障或服务重启），手动延迟重连避免日志断流。
+            if (es.readyState === EventSource.CLOSED) {
+                closeLogStream();
+                if (termPrefs.liveStream && (currentInstanceKey || currentInstance?.key)) {
+                    sseReconnectTimer = setTimeout(() => {
+                        sseReconnectTimer = null;
+                        connectLogStream();
+                    }, 2500);
+                }
+            }
+        };
+    }
+
     function syncStreamButtonText() {
         btnToggleStream.classList.toggle('is-active', Boolean(termPrefs.liveStream));
         btnToggleStream.querySelector('span').textContent = termPrefs.liveStream
@@ -753,41 +900,49 @@
         viewportEl.style.height = `${termPrefs.viewportHeight}px`;
         syncStreamButtonText();
         localStorage.setItem('l4d2_console_prefs', JSON.stringify(termPrefs));
-        restartStreamTimer();
+        connectLogStream();
+        restartMetaSyncTimer();
     }
 
-    function restartStreamTimer() {
-        if (streamTimer) {
-            clearInterval(streamTimer);
-            streamTimer = null;
+    function restartMetaSyncTimer() {
+        if (metaSyncTimer) {
+            clearInterval(metaSyncTimer);
+            metaSyncTimer = null;
         }
-        if (!termPrefs.liveStream) return;
-        const ms = Math.max(2, Number(termPrefs.streamIntervalSec) || 4) * 1000;
-        streamTimer = setInterval(async () => {
+        // 低频同步在线玩家数与 A2S 地图元数据（实时控制台日志已由 EventSource SSE 推送）；
+        // 仅在极端不支持 EventSource 的环境中回退至 stream_tick。
+        const supportsSse = typeof window.EventSource === 'function';
+        const sec = supportsSse
+            ? Math.max(10, Number(termPrefs.streamIntervalSec) || 12)
+            : Math.max(2, Number(termPrefs.streamIntervalSec) || 4);
+        metaSyncTimer = setInterval(async () => {
             const activeKey = currentInstanceKey || currentInstance?.key || '';
             if (!activeKey || !currentInstance || currentInstance.status !== 'running' || document.hidden) return;
             try {
-                const data = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/stream_tick`, {
-                    method: 'POST',
-                    body: JSON.stringify({ offset: currentLogOffset })
-                });
-                if (typeof data.log_offset === 'number') {
-                    currentLogOffset = data.log_offset;
+                if (!supportsSse && termPrefs.liveStream) {
+                    const reqOffset = currentLogOffset;
+                    const data = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/stream_tick`, {
+                        method: 'POST',
+                        body: JSON.stringify({ offset: reqOffset })
+                    });
+                    consumeActionLogs(data, reqOffset, false);
+                    if (data.instance) renderInstanceMeta(data.instance);
+                    return;
                 }
-                if (data.new_logs && data.new_logs.length) {
-                    appendLogLines(data.new_logs, false);
-                }
-                if (data.instance) {
-                    renderInstanceMeta(data.instance);
+                await loadInstanceList();
+                const latest = cachedInstances.find(item => item.key === activeKey);
+                if (latest) {
+                    renderInstanceMeta(latest);
                 }
             } catch (_) {
-                // ignore transient polling error
+                // ignore transient metadata refresh error
             }
-        }, ms);
+        }, sec * 1000);
     }
 
     // --- 界面状态同步渲染 ---
     function renderNoInstanceState() {
+        closeLogStream();
         currentInstance = null;
         currentInstanceKey = '';
         currentLogOffset = 0;
@@ -851,7 +1006,7 @@
         endpointBadgeEl.hidden = false;
         endpointBadgeEl.textContent = `${inst.port} · ${mapSummary.shortLabel}`;
         endpointBadgeEl.title = `${inst.port} · ${mapSummary.fullTitle}`;
-        document.getElementById('terminalSessionLabel').textContent = `screen://l4d2_manager_${inst.key} · ${inst.io_encoding}`;
+        document.getElementById('terminalSessionLabel').textContent = `pty://${inst.key} · ${inst.io_encoding}`;
 
         // 右侧启动/停止合一动态切换按钮
         if (btnCreateInstanceEmpty) btnCreateInstanceEmpty.hidden = true;
@@ -912,6 +1067,7 @@
     }
 
     async function loadInstanceConsole(instanceKey) {
+        closeLogStream();
         if (!instanceKey) {
             await loadInstanceList();
             if (cachedInstances.length) {
@@ -934,6 +1090,7 @@
         viewportEl.innerHTML = '';
         renderInstanceMeta(data.instance);
         appendLogLines(data.instance.logs || [], true);
+        connectLogStream();
         await loadInstanceList();
     }
 
@@ -1283,15 +1440,14 @@
         if (!activeKey) return;
 
         try {
+            const reqOffset = currentLogOffset;
             const res = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/power`, {
                 method: 'POST',
-                body: JSON.stringify({ operation, offset: currentLogOffset })
+                body: JSON.stringify({ operation, offset: reqOffset })
             });
-            if (typeof res.log_offset === 'number') {
-                currentLogOffset = res.log_offset;
-            }
             renderInstanceMeta(res.instance);
-            appendLogLines(res.new_logs || [], true);
+            consumeActionLogs(res, reqOffset, true);
+            connectLogStream();
             showToast(res.message);
             await loadInstanceList();
         } catch (err) {
@@ -1323,15 +1479,13 @@
         if (!activeKey) return;
 
         try {
+            const reqOffset = currentLogOffset;
             const res = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/command`, {
                 method: 'POST',
-                body: JSON.stringify({ command: cmd, offset: currentLogOffset })
+                body: JSON.stringify({ command: cmd, offset: reqOffset })
             });
-            if (typeof res.log_offset === 'number') {
-                currentLogOffset = res.log_offset;
-            }
             if (res.instance) renderInstanceMeta(res.instance);
-            appendLogLines(res.new_logs || [], true);
+            consumeActionLogs(res, reqOffset, true);
             if (cmd.toLowerCase() === 'quit') await loadInstanceList();
         } catch (err) {
             showToast(err.message);
@@ -1549,13 +1703,9 @@
             ];
 
             async function fetchPlayersData() {
+                const reqOffset = currentLogOffset;
                 const data = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players`);
-                if (typeof data.log_offset === 'number') {
-                    currentLogOffset = data.log_offset;
-                }
-                if (data.new_logs && data.new_logs.length) {
-                    appendLogLines(data.new_logs, false);
-                }
+                consumeActionLogs(data, reqOffset, false);
                 if (data.instance) {
                     renderInstanceMeta(data.instance);
                 }
@@ -1945,13 +2095,13 @@
                         const p = players[Number(btn.getAttribute('data-kick-idx'))];
                         if (!p) return;
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/kick`, {
                                 method: 'POST',
                                 body: JSON.stringify({ userid: p.userid, name: p.name })
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
                             if (res.instance) renderInstanceMeta(res.instance);
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.players = res.players || [];
                             stateData.instance = res.instance || stateData.instance;
                             showToast(res.message || t('con.modal.players.kicked', { name: p.name }));
@@ -1970,6 +2120,7 @@
                         const form = await promptBanDialog(p);
                         if (!form) return;
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/ban`, {
                                 method: 'POST',
                                 body: JSON.stringify({
@@ -1980,9 +2131,8 @@
                                     name: p.name
                                 })
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
                             if (res.instance) renderInstanceMeta(res.instance);
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.players = res.players || [];
                             stateData.bans = res.bans || stateData.bans;
                             stateData.instance = res.instance || stateData.instance;
@@ -2002,13 +2152,13 @@
                         const form = await promptAdminDialog(p);
                         if (!form) return;
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/admin`, {
                                 method: 'POST',
                                 body: JSON.stringify(form)
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
                             if (res.instance) renderInstanceMeta(res.instance);
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.admins = res.admins || stateData.admins;
                             stateData.players = res.players || stateData.players;
                             stateData.sm_installed = res.sm_installed ?? stateData.sm_installed;
@@ -2032,12 +2182,12 @@
                         });
                         if (!ok) return;
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/admin/remove`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid })
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.admins = res.admins || [];
                             stateData.players = res.players || stateData.players;
                             showToast(res.message);
@@ -2061,12 +2211,12 @@
                         }
                         const [immStr, flags] = roleVal.split(':');
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/admin`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid, immunity: Number(immStr) || 99, flags: flags || 'z', remark })
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.admins = res.admins || [];
                             stateData.players = res.players || stateData.players;
                             stateData.sm_installed = res.sm_installed ?? stateData.sm_installed;
@@ -2083,12 +2233,12 @@
                     btn.addEventListener('click', async () => {
                         const sid = btn.getAttribute('data-unban-sid');
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/unban`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid })
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.bans = res.bans || [];
                             showToast(res.message);
                             renderPlayersModal();
@@ -2110,13 +2260,13 @@
                             return;
                         }
                         try {
+                            const reqOffset = currentLogOffset;
                             const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/players/ban`, {
                                 method: 'POST',
                                 body: JSON.stringify({ steam_id: sid, minutes, reason })
                             });
-                            if (typeof res.log_offset === 'number') currentLogOffset = res.log_offset;
                             if (res.instance) renderInstanceMeta(res.instance);
-                            if (res.new_logs && res.new_logs.length) appendLogLines(res.new_logs, true);
+                            consumeActionLogs(res, reqOffset, true);
                             stateData.players = res.players || stateData.players;
                             stateData.bans = res.bans || [];
                             showToast(res.message);
@@ -2690,17 +2840,13 @@
                 if (!mapCode) return;
                 btnApplyEl.disabled = true;
                 try {
+                    const reqOffset = currentLogOffset;
                     const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/maps/switch`, {
                         method: 'POST',
-                        body: JSON.stringify({ map: mapCode, offset: currentLogOffset })
+                        body: JSON.stringify({ map: mapCode, offset: reqOffset })
                     });
-                    if (typeof res.log_offset === 'number') {
-                        currentLogOffset = res.log_offset;
-                    }
                     if (res.instance) renderInstanceMeta(res.instance);
-                    if (res.new_logs && res.new_logs.length) {
-                        appendLogLines(res.new_logs, true);
-                    }
+                    consumeActionLogs(res, reqOffset, true);
                     await loadInstanceList();
                     showToast(res.message);
                     closeModal();
@@ -2762,16 +2908,12 @@
                 btnReloadEl.disabled = true;
                 btnReloadTextEl.textContent = t('con.modal.maps.reloading');
                 try {
+                    const reqOffset = currentLogOffset;
                     const res = await apiRequest(`/api/console/${encodeURIComponent(instKey)}/maps/reload`, {
                         method: 'POST',
-                        body: JSON.stringify({ offset: currentLogOffset })
+                        body: JSON.stringify({ offset: reqOffset })
                     });
-                    if (typeof res.log_offset === 'number') {
-                        currentLogOffset = res.log_offset;
-                    }
-                    if (res.new_logs && res.new_logs.length) {
-                        appendLogLines(res.new_logs, true);
-                    }
+                    consumeActionLogs(res, reqOffset, true);
                     if (Array.isArray(res.campaigns)) {
                         campaigns = res.campaigns;
                         availableCampaigns = res.campaigns;
@@ -2965,15 +3107,13 @@
                 const activeKey = currentInstanceKey || currentInstance?.key || '';
                 if (!activeKey) return;
                 try {
+                    const reqOffset = currentLogOffset;
                     const res = await apiRequest(`/api/console/${encodeURIComponent(activeKey)}/settings`, {
                         method: 'PUT',
                         body: JSON.stringify(payload)
                     });
-                    if (typeof res.log_offset === 'number') {
-                        currentLogOffset = res.log_offset;
-                    }
                     renderInstanceMeta(res.instance);
-                    appendLogLines(res.new_logs || [], true);
+                    consumeActionLogs(res, reqOffset, true);
                     await loadInstanceList();
                     showToast(res.message);
                     closeModal();
@@ -3041,6 +3181,10 @@
     function syncDocumentTitle() {
         document.title = `${t('page.console')} - ${t('nav.brand')}`;
     }
+
+    // 页面关闭或跳转时主动释放 SSE 长连接，避免占用服务端工作线程
+    window.addEventListener('beforeunload', closeLogStream);
+    window.addEventListener('pagehide', closeLogStream);
 
     // 多语言切换时即时刷新动态状态文案
     window.addEventListener('l4d2:langchange', () => {

@@ -4,7 +4,13 @@ import subprocess
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, Response
 from logger import logger
-from console_routes import console_bp, get_instance_launch_env, get_legacy_instances_dict
+from console_routes import (
+    console_bp,
+    get_instance_launch_config,
+    get_legacy_instances_dict,
+    record_instance_started,
+)
+from pty_manager import pty_manager
 from settings_routes import settings_bp
 
 app = Flask(__name__)
@@ -182,21 +188,61 @@ def api_action():
             logger.log_api_call('/api/action', 'POST', api_params, status, f"部署完成，退出码: {rc}")
         return Response(generate_log(), mimetype='text/event-stream')
 
-    # 对于快速完成的任务
-    else:
-        extra_env = None
-        if action in {'start_instance', 'restart_instance'}:
-            if not payload:
-                return jsonify({"success": False, "message": "缺少实例标识"}), 400
-            extra_env = get_instance_launch_env(payload)
-            if extra_env is None:
-                return jsonify({"success": False, "message": f"实例 '{payload}' 不存在"}), 404
+    # 实例生命周期与控制台命令统一由原生 PTY 管理器接管，不再通过 Shell 脚本调用 screen
+    elif action in {'start_instance', 'stop_instance', 'restart_instance', 'terminate_instance', 'send_command'}:
+        if action == 'send_command':
+            if isinstance(payload, dict):
+                inst_key = str(payload.get('instance') or payload.get('key') or '').strip()
+                cmd = str(payload.get('command') or '').strip()
+            elif isinstance(payload, (list, tuple)) and len(payload) >= 2:
+                inst_key = str(payload[0] or '').strip()
+                cmd = str(payload[1] or '').strip()
+            else:
+                inst_key = str(payload or '').strip()
+                cmd = str(data.get('command') or '').strip()
 
+            if not inst_key or not cmd:
+                return jsonify({"success": False, "message": "缺少实例标识或控制台指令"}), 400
+            result = pty_manager.send_command(inst_key, cmd)
+        else:
+            inst_key = str(payload or '').strip()
+            if not inst_key:
+                return jsonify({"success": False, "message": "缺少实例标识"}), 400
+
+            if action == 'start_instance':
+                launch_cfg = get_instance_launch_config(inst_key)
+                if launch_cfg is None:
+                    return jsonify({"success": False, "message": f"实例 '{inst_key}' 不存在"}), 404
+                result = pty_manager.start(inst_key, launch_cfg, server_root=SERVER_ROOT)
+                if result.get('success'):
+                    record_instance_started(inst_key)
+            elif action == 'stop_instance':
+                result = pty_manager.stop(inst_key)
+            elif action == 'restart_instance':
+                launch_cfg = get_instance_launch_config(inst_key)
+                if launch_cfg is None:
+                    return jsonify({"success": False, "message": f"实例 '{inst_key}' 不存在"}), 404
+                result = pty_manager.restart(inst_key, launch_cfg, server_root=SERVER_ROOT)
+                if result.get('success'):
+                    record_instance_started(inst_key)
+            else:
+                result = pty_manager.terminate(inst_key)
+
+        if result.get('success'):
+            logger.log_api_call('/api/action', 'POST', api_params, "success")
+            return jsonify({"success": True, "message": result.get('output') or result.get('message', '操作成功')})
+        else:
+            err_msg = result.get('message', '操作失败')
+            logger.log_api_call('/api/action', 'POST', api_params, "failed", err_msg)
+            return jsonify({"success": False, "message": err_msg}), 400
+
+    # 对于插件、SourceMod 等快速完成的脚本任务
+    else:
         command_args = [action]
         if payload:
             command_args.append(payload)
 
-        result = run_script(command_args, extra_env=extra_env)
+        result = run_script(command_args)
 
         if result['success']:
             logger.log_api_call('/api/action', 'POST', api_params, "success")

@@ -31,7 +31,7 @@ services:
       # 将 app 目录也挂载进去，这样在修改 Python 或 Shell 代码后，只需重启容器即可生效，无需重建镜像
       # docker compose restart l4d2_panel
       - ./app:/app
-    # 增加这个配置，允许容器执行更广泛的系统调用，screen/steamcmd 可能需要
+    # 允许容器执行更广泛的系统调用（供 steamcmd 与 srcds_linux 使用）
     cap_add:
       - SYS_PTRACE
     security_opt:

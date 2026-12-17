@@ -9,7 +9,6 @@ RUN dpkg --add-architecture i386 && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
     bash \
-    screen \
     rsync \
     wget \
     tar \
@@ -36,4 +35,7 @@ RUN chmod +x ./L4D2_Manager_API.sh
 EXPOSE 8080
 
 # 容器启动时运行 Flask 应用，使用 gunicorn 作为生产环境的 WSGI 服务器
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", "--timeout", "120", "app:app"]
+# 重要约束：PtyInstanceManager 在单进程内存中维护各实例的原生 PTY 文件描述符与后台读线程，
+# 因此必须保持 --workers 1；同时将 --threads 调大至 32，避免多个浏览器标签页同时建立
+# SSE 实时控制台日志长连接时耗尽工作线程。
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "32", "--timeout", "120", "app:app"]

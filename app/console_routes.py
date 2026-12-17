@@ -1,21 +1,23 @@
 import hashlib
 import json
 import os
+import queue
 import re
+import select
 import socket
 import struct
-import subprocess
 import threading
 import time
 from datetime import datetime
 from functools import wraps
-from flask import Blueprint, Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from l4d2_maps import (
     build_legacy_flat_maps,
     clear_map_caches,
     get_campaigns_for_gamemode,
     lookup_map_info,
 )
+from pty_manager import clean_console_bytes, parse_extra_params, pty_manager
 
 # 兼容集成现有项目的 logger 模块；独立运行时自动回退为轻量级控制台记录器
 try:
@@ -33,11 +35,12 @@ except ImportError:
 console_bp = Blueprint('console', __name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SCRIPT_PATH = os.path.join(BASE_DIR, 'L4D2_Manager_API.sh')
 SERVER_ROOT = os.getenv('SERVER_ROOT', '/home/steam/l4d2server')
 LOGS_DIR = os.path.join(BASE_DIR, 'logs')
 META_FILE_PATH = os.path.join(LOGS_DIR, 'instances_console_state.json')
 NODE_ID = os.getenv('PANEL_NODE_ID') or socket.gethostname() or 'local-node'
+
+pty_manager.configure(server_root=SERVER_ROOT, logs_dir=LOGS_DIR)
 
 _STATE_LOCK = threading.Lock()
 _ANSI_RE = re.compile(r'\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])')
@@ -116,8 +119,14 @@ def _make_instance_id(key: str) -> str:
     return hashlib.md5(f"l4d2-panel-instance::{key}".encode('utf-8')).hexdigest()
 
 
+def _sync_pty_paths() -> None:
+    if pty_manager.server_root != SERVER_ROOT or pty_manager.logs_dir != LOGS_DIR:
+        pty_manager.configure(server_root=SERVER_ROOT, logs_dir=LOGS_DIR)
+
+
 def _is_real_server_deployed() -> bool:
-    return os.path.isfile(os.path.join(SERVER_ROOT, 'srcds_run')) and os.path.isfile(SCRIPT_PATH)
+    _sync_pty_paths()
+    return pty_manager.is_server_deployed(SERVER_ROOT)
 
 
 def _is_sourcemod_installed() -> bool:
@@ -224,76 +233,27 @@ def _discover_config_files() -> list:
 
 
 def _get_console_log_path(instance_key: str) -> str:
-    candidate = os.path.realpath(os.path.join(LOGS_DIR, f'console_{instance_key}.log'))
-    real_logs_dir = os.path.realpath(LOGS_DIR)
-    if not candidate.startswith(real_logs_dir + os.sep):
-        raise ValueError("非法的实例日志路径")
-    return candidate
+    _sync_pty_paths()
+    return pty_manager.get_log_path(instance_key)
 
 
 def _clean_console_bytes(raw_bytes: bytes) -> list:
-    if not raw_bytes:
-        return []
-    text = raw_bytes.decode('utf-8', errors='replace')
-    text = _ANSI_RE.sub('', text)
-    text = text.replace('\r\n', '\n')
-    lines = []
-    for raw_line in text.split('\n'):
-        # 模拟终端回车覆写行为（如 srcds_run 启动倒计时）
-        if '\r' in raw_line:
-            segments = [seg for seg in raw_line.split('\r') if seg.strip()]
-            raw_line = segments[-1] if segments else ''
-        cleaned = _CTRL_RE.sub('', raw_line).rstrip()
-        if cleaned:
-            lines.append(cleaned)
-    return lines
+    return clean_console_bytes(raw_bytes)
 
 
 def _get_log_file_size(instance_key: str) -> int:
-    try:
-        path = _get_console_log_path(instance_key)
-        return os.path.getsize(path) if os.path.isfile(path) else 0
-    except OSError:
-        return 0
+    _sync_pty_paths()
+    return pty_manager.get_log_size(instance_key)
 
 
 def _read_console_log_tail(instance_key: str, max_lines: int = 300, max_bytes: int = 131072) -> tuple:
-    try:
-        path = _get_console_log_path(instance_key)
-        if not os.path.isfile(path):
-            return [], 0
-        file_size = os.path.getsize(path)
-        start_pos = max(0, file_size - max_bytes)
-        with open(path, 'rb') as f:
-            if start_pos > 0:
-                f.seek(start_pos)
-            data = f.read(file_size - start_pos)
-        if start_pos > 0:
-            nl_idx = data.find(b'\n')
-            if nl_idx != -1:
-                data = data[nl_idx + 1:]
-        lines = _clean_console_bytes(data)
-        return lines[-max_lines:], file_size
-    except OSError:
-        return [], 0
+    _sync_pty_paths()
+    return pty_manager.read_tail(instance_key, max_lines=max_lines, max_bytes=max_bytes)
 
 
 def _read_console_log_since(instance_key: str, offset: int) -> tuple:
-    try:
-        path = _get_console_log_path(instance_key)
-        if not os.path.isfile(path):
-            return [], 0
-        file_size = os.path.getsize(path)
-        if offset < 0 or offset > file_size:
-            return _read_console_log_tail(instance_key)
-        if offset == file_size:
-            return [], file_size
-        with open(path, 'rb') as f:
-            f.seek(offset)
-            data = f.read(file_size - offset)
-        return _clean_console_bytes(data), file_size
-    except OSError:
-        return [], 0
+    _sync_pty_paths()
+    return pty_manager.read_since(instance_key, offset)
 
 
 def _wait_console_log_output(
@@ -302,26 +262,14 @@ def _wait_console_log_output(
     timeout: float = 1.1,
     stop_marker: str = None,
 ) -> tuple:
-    """等待 screen 将服务端控制台输出刷入日志文件，支持检测到结束标记后提前返回"""
-    deadline = time.monotonic() + timeout
-    saw_growth = False
-    last_size = start_offset
-
-    while time.monotonic() < deadline:
-        time.sleep(0.08)
-        new_size = _get_log_file_size(instance_key)
-        if new_size > last_size:
-            last_size = new_size
-            if stop_marker:
-                lines, cur_off = _read_console_log_since(instance_key, start_offset)
-                if any(line.strip() == stop_marker for line in lines):
-                    return lines, cur_off
-            if not saw_growth:
-                saw_growth = True
-                # 留出短暂缓冲，等待多行命令输出（如 status / maps）完整落盘
-                deadline = min(deadline, time.monotonic() + (0.35 if stop_marker else 0.25))
-
-    return _read_console_log_since(instance_key, start_offset)
+    """基于 PTY 内存环形缓冲与 threading.Condition 事件驱动等待输出，支持检测到结束标记后立即返回"""
+    _sync_pty_paths()
+    return pty_manager.wait_output(
+        instance_key,
+        start_offset=start_offset,
+        timeout=timeout,
+        stop_marker=stop_marker,
+    )
 
 
 def _format_duration(seconds: float) -> str:
@@ -824,32 +772,17 @@ def _save_state(state: dict):
             pass
 
 
-def _run_shell(args: list, record_log: bool = True, extra_env: dict = None) -> dict:
-    if not os.path.isfile(SCRIPT_PATH):
-        return {"success": False, "message": "未找到 L4D2_Manager_API.sh 脚本"}
-    try:
-        env = os.environ.copy()
-        if extra_env:
-            env.update({k: str(v) for k, v in extra_env.items() if v is not None})
-        res = subprocess.run(
-            ['bash', SCRIPT_PATH] + args,
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            errors='replace',
-            timeout=25,
-            env=env,
+def _send_pty_command(instance_key: str, cmd: str, record_log: bool = True) -> dict:
+    _sync_pty_paths()
+    res = pty_manager.send_command(instance_key, cmd)
+    if record_log:
+        logger.log_script_execution(
+            ['pty_send_command', instance_key, cmd],
+            bool(res.get('success')),
+            output=res.get('output') or res.get('message'),
+            error_message=None if res.get('success') else res.get('message'),
         )
-        if res.returncode != 0:
-            err = (res.stderr or res.stdout or "脚本执行错误").strip()
-            if record_log:
-                logger.log_script_execution(args, False, error_message=err)
-            return {"success": False, "message": err}
-        if record_log:
-            logger.log_script_execution(args, True, res.stdout)
-        return {"success": True, "output": res.stdout.strip()}
-    except Exception as exc:
-        return {"success": False, "message": str(exc)}
+    return res
 
 
 def _get_mode_badge_for_code(code: str) -> str:
@@ -971,17 +904,17 @@ def _sync_extra_params_gamemode(extra_params: str, new_gamemode: str) -> str:
 def _apply_live_gamemode(instance_key: str, gamemode: str, current_map: str) -> tuple:
     """向运行中的 L4D2 实例发送实时游戏模式切换指令（sv_gametypes + mp_gamemode + map 重载）"""
     start_offset = _get_log_file_size(instance_key)
-    res_gt = _run_shell(['send_command', instance_key, f'sv_gametypes "{gamemode}"'])
+    res_gt = _send_pty_command(instance_key, f'sv_gametypes "{gamemode}"')
     if not res_gt.get('success'):
         return False, [], start_offset, res_gt.get('message', '发送 sv_gametypes 指令失败')
 
-    res_gm = _run_shell(['send_command', instance_key, f'mp_gamemode {gamemode}'])
+    res_gm = _send_pty_command(instance_key, f'mp_gamemode {gamemode}')
     if not res_gm.get('success'):
         return False, [], start_offset, res_gm.get('message', '发送 mp_gamemode 指令失败')
 
     safe_map = (current_map or '').strip()
     if safe_map and _MAP_CODE_RE.match(safe_map):
-        _run_shell(['send_command', instance_key, f'map {safe_map} {gamemode}'])
+        _send_pty_command(instance_key, f'map {safe_map} {gamemode}')
 
     new_logs, new_offset = _wait_console_log_output(instance_key, start_offset, timeout=1.0)
     return True, new_logs, new_offset, ''
@@ -1044,27 +977,13 @@ def _suggest_next_port(state: dict, base_port: int = 27015) -> str:
     return str(port)
 
 
-def _get_running_screen_keys() -> set:
-    if not os.path.isfile(SCRIPT_PATH):
-        return set()
-    res = _run_shell(['get_running_instances'], record_log=False)
-    if not res.get('success'):
-        return set()
-    try:
-        payload = json.loads(res['output'])
-        if isinstance(payload, dict) and isinstance(payload.get('running'), list):
-            return {str(k) for k in payload['running']}
-    except json.JSONDecodeError:
-        pass
-    return set()
-
-
 def _sync_with_real_server(state: dict, query_live: bool = False):
-    """同步面板持久化实例列表与真实 screen 会话运行状态"""
+    """同步面板持久化实例列表与内存原生 PTY 进程运行状态（O(1) 无子进程开销）"""
+    _sync_pty_paths()
     instances = state.get('instances')
     if not isinstance(instances, dict) or not instances:
         return
-    running_keys = _get_running_screen_keys()
+    running_keys = pty_manager.get_running_keys()
 
     for key, inst in instances.items():
         is_running = key in running_keys
@@ -1154,7 +1073,7 @@ def _serialize_instance(inst: dict) -> dict:
     }
 
 
-def _build_override_env(inst: dict) -> dict:
+def _build_launch_config(inst: dict) -> dict:
     gamemode = inst.get("gamemode") or _infer_gamemode(
         key=inst.get("key", ""),
         hostname=inst.get("hostname", ""),
@@ -1165,24 +1084,36 @@ def _build_override_env(inst: dict) -> dict:
     hostname = _sanitize_single_line(
         inst.get("hostname") or inst.get("name") or "L4D2 Server",
         max_len=120,
-        strip_double_quotes=True,
-    )
+        strip_double_quotes=False,
+    ) or "L4D2 Server"
     map_code = str(inst.get("map", "")).strip() or _default_map_for_gamemode(gamemode)
     maxplayers = str(inst.get("maxplayers", "8")).strip() or "8"
     extra_params = _sanitize_single_line(inst.get("extra_params", ""), max_len=512)
     return {
-        "INSTANCE_PORT": port,
-        "INSTANCE_HOSTNAME": hostname,
-        "INSTANCE_MAP": map_code,
-        "INSTANCE_MAXPLAYERS": maxplayers,
-        "INSTANCE_GAMEMODE": gamemode,
-        "INSTANCE_EXTRA_PARAMS": extra_params,
-        "OVERRIDE_PORT": port,
-        "OVERRIDE_HOSTNAME": hostname,
-        "OVERRIDE_MAP": map_code,
-        "OVERRIDE_MAXPLAYERS": maxplayers,
-        "OVERRIDE_GAMEMODE": gamemode,
-        "OVERRIDE_EXTRA_PARAMS": extra_params,
+        "port": port,
+        "hostname": hostname,
+        "map": map_code,
+        "maxplayers": maxplayers,
+        "gamemode": gamemode,
+        "extra_params": extra_params,
+    }
+
+
+def _build_override_env(inst: dict) -> dict:
+    cfg = _build_launch_config(inst)
+    return {
+        "INSTANCE_PORT": cfg["port"],
+        "INSTANCE_HOSTNAME": cfg["hostname"],
+        "INSTANCE_MAP": cfg["map"],
+        "INSTANCE_MAXPLAYERS": cfg["maxplayers"],
+        "INSTANCE_GAMEMODE": cfg["gamemode"],
+        "INSTANCE_EXTRA_PARAMS": cfg["extra_params"],
+        "OVERRIDE_PORT": cfg["port"],
+        "OVERRIDE_HOSTNAME": cfg["hostname"],
+        "OVERRIDE_MAP": cfg["map"],
+        "OVERRIDE_MAXPLAYERS": cfg["maxplayers"],
+        "OVERRIDE_GAMEMODE": cfg["gamemode"],
+        "OVERRIDE_EXTRA_PARAMS": cfg["extra_params"],
     }
 
 
@@ -1205,8 +1136,31 @@ def get_legacy_instances_dict() -> dict:
         return result
 
 
+def get_instance_launch_config(instance_key: str):
+    """获取指定实例的原生 PTY 数组启动配置字典（供 app.py 等调用），不存在时返回 None"""
+    with _STATE_LOCK:
+        state = _load_state()
+        inst = state.get('instances', {}).get(instance_key)
+        if not inst:
+            return None
+        return _build_launch_config(inst)
+
+
+def record_instance_started(instance_key: str) -> None:
+    """当通过外部兼容接口（如 /api/action）启动或重启实例后，同步更新启动计数与时间戳"""
+    with _STATE_LOCK:
+        state = _load_state()
+        inst = state.get('instances', {}).get(instance_key)
+        if inst:
+            inst['start_count'] = int(inst.get('start_count', 0)) + 1
+            inst['last_started_at'] = _now_str()
+            inst['players'] = []
+            _sync_with_real_server(state, query_live=False)
+            _save_state(state)
+
+
 def get_instance_launch_env(instance_key: str):
-    """获取指定实例的启动环境变量（供 app.py 兼容路由使用），实例不存在时返回 None"""
+    """获取指定实例的启动环境变量（兼容保留），实例不存在时返回 None"""
     with _STATE_LOCK:
         state = _load_state()
         inst = state.get('instances', {}).get(instance_key)
@@ -1224,7 +1178,7 @@ def _refresh_instance_players_via_status(state: dict, instance_key: str) -> tupl
         return [], [], _get_log_file_size(instance_key)
 
     start_offset = _get_log_file_size(instance_key)
-    res = _run_shell(['send_command', instance_key, 'status'], record_log=False)
+    res = _send_pty_command(instance_key, 'status', record_log=False)
     new_logs = []
     new_offset = start_offset
 
@@ -1356,12 +1310,16 @@ def api_console_instances():
         hostname = _sanitize_single_line(
             body.get('hostname') or raw_name,
             max_len=120,
-            strip_double_quotes=True,
+            strip_double_quotes=False,
         ) or raw_name
         io_encoding = _sanitize_single_line(body.get('io_encoding') or 'UTF-8 / UTF-8', max_len=32) or 'UTF-8 / UTF-8'
         expires_raw = _sanitize_single_line(body.get('expires_at') or '', max_len=40)
         expires_at = expires_raw if expires_raw else '永久有效'
         extra_params = _sanitize_single_line(body.get('extra_params') or '', max_len=512)
+        try:
+            parse_extra_params(extra_params)
+        except ValueError as exc:
+            return jsonify({"success": False, "message": str(exc)}), 400
 
         new_inst = {
             "key": instance_key,
@@ -1476,14 +1434,14 @@ def api_console_configs():
             inst = state['instances'].get(exec_instance)
             if inst and inst.get('status') == 'running' and _is_real_server_deployed():
                 if norm_path == ADMINS_SIMPLE_REL_PATH:
-                    res = _run_shell(['send_command', exec_instance, 'sm_reloadadmins'])
+                    res = _send_pty_command(exec_instance, 'sm_reloadadmins')
                     if res.get('success'):
                         applied_note = "，已发送 sm_reloadadmins 重载管理员"
                 elif norm_path.startswith('left4dead2/cfg/') and norm_path.endswith('.cfg'):
                     cfg_sub = norm_path[len('left4dead2/cfg/'):]
                     safe_cfg = _sanitize_console_text(cfg_sub, max_len=120)
                     if safe_cfg:
-                        res = _run_shell(['send_command', exec_instance, f'exec {safe_cfg}'])
+                        res = _send_pty_command(exec_instance, f'exec {safe_cfg}')
                         if res.get('success'):
                             applied_note = f"，已发送 exec {safe_cfg}"
 
@@ -1536,18 +1494,12 @@ def api_console_delete_instance(instance_key):
         if not inst:
             return jsonify({"success": False, "message": f"实例 '{instance_key}' 不存在"}), 404
 
-        if inst.get('status') == 'running':
-            _run_shell(['terminate_instance', instance_key])
+        _sync_pty_paths()
+        pty_manager.remove_instance(instance_key, delete_log=True)
 
         inst_name = inst.get('name', instance_key)
         del state['instances'][instance_key]
         state.pop('deleted_keys', None)
-        try:
-            log_path = _get_console_log_path(instance_key)
-            if os.path.isfile(log_path):
-                os.remove(log_path)
-        except (ValueError, OSError):
-            pass
         _save_state(state)
         return jsonify({
             "success": True,
@@ -1593,10 +1545,11 @@ def api_console_power(instance_key):
         else:
             start_offset = _get_log_file_size(instance_key)
 
-        override_env = _build_override_env(inst)
+        launch_cfg = _build_launch_config(inst)
+        _sync_pty_paths()
 
         if operation == 'start':
-            res = _run_shell(['start_instance', instance_key], extra_env=override_env)
+            res = pty_manager.start(instance_key, launch_cfg, server_root=SERVER_ROOT)
             if not res['success']:
                 return jsonify({"success": False, "message": res['message']}), 400
             inst['start_count'] = int(inst.get('start_count', 0)) + 1
@@ -1606,14 +1559,14 @@ def api_console_power(instance_key):
 
         elif operation == 'stop':
             if inst['status'] == 'running':
-                res = _run_shell(['stop_instance', instance_key])
+                res = pty_manager.stop(instance_key)
                 if not res['success']:
                     return jsonify({"success": False, "message": res['message']}), 400
             inst['players'] = []
-            msg = f"实例「{inst['name']}」已发送停止指令"
+            msg = f"实例「{inst['name']}」已停止"
 
         elif operation == 'restart':
-            res = _run_shell(['restart_instance', instance_key], extra_env=override_env)
+            res = pty_manager.restart(instance_key, launch_cfg, server_root=SERVER_ROOT)
             if not res['success']:
                 return jsonify({"success": False, "message": res['message']}), 400
             inst['start_count'] = int(inst.get('start_count', 0)) + 1
@@ -1622,13 +1575,12 @@ def api_console_power(instance_key):
             msg = f"实例「{inst['name']}」已重启"
 
         elif operation == 'terminate':
-            res = _run_shell(['terminate_instance', instance_key])
+            res = pty_manager.terminate(instance_key)
             if not res['success']:
                 return jsonify({"success": False, "message": res['message']}), 400
             inst['players'] = []
             msg = f"实例「{inst['name']}」已被强制终止"
 
-        time.sleep(0.35)
         _sync_with_real_server(state, query_live=False)
         inst = state['instances'][instance_key]
         new_logs, log_offset = _read_console_log_since(instance_key, start_offset)
@@ -1672,7 +1624,7 @@ def api_console_command(instance_key):
         else:
             start_offset = current_size
 
-        res = _run_shell(['send_command', instance_key, raw_cmd])
+        res = _send_pty_command(instance_key, raw_cmd)
         if not res['success']:
             _sync_with_real_server(state, query_live=False)
             _save_state(state)
@@ -1699,7 +1651,8 @@ def api_console_command(instance_key):
             inst['gamemode'] = new_gm
             inst['type_badge'] = _get_mode_badge_for_code(new_gm)
         elif cmd_head == 'quit':
-            time.sleep(0.5)
+            pty_manager.wait_exit(instance_key, timeout=1.0)
+            real_lines, new_offset = _read_console_log_since(instance_key, start_offset)
 
         if cmd_head == 'status':
             parsed = _parse_status_output(real_lines)
@@ -1719,6 +1672,144 @@ def api_console_command(instance_key):
             "log_offset": new_offset,
             "instance": _serialize_instance(inst),
         })
+
+
+def _extract_client_socket(environ: dict):
+    """尝试从 WSGI environ 提取底层客户端 socket，以便在空闲期即时探测对端断开 (FIN)。"""
+    sock = environ.get('gunicorn.socket') or environ.get('werkzeug.socket')
+    if sock is not None and hasattr(sock, 'fileno'):
+        return sock
+    wsgi_input = environ.get('wsgi.input')
+    for attr_chain in (('raw', '_sock'), ('_sock',), ('stream', 'raw', '_sock')):
+        cur = wsgi_input
+        for attr in attr_chain:
+            cur = getattr(cur, attr, None)
+            if cur is None:
+                break
+        if cur is not None and hasattr(cur, 'fileno'):
+            return cur
+    return None
+
+
+def _is_client_disconnected(sock) -> bool:
+    if sock is None:
+        return False
+    try:
+        if sock.fileno() < 0:
+            return True
+        rlist, _, _ = select.select([sock], [], [], 0)
+        if not rlist:
+            return False
+        msg_dontwait = getattr(socket, 'MSG_DONTWAIT', 0)
+        data = sock.recv(1, socket.MSG_PEEK | msg_dontwait)
+        return data == b''
+    except BlockingIOError:
+        return False
+    except (OSError, ValueError):
+        return True
+
+
+def _format_sse_message(payload: dict, event_id: int = None) -> str:
+    data_str = json.dumps(payload, ensure_ascii=False)
+    if event_id is not None:
+        return f"id: {event_id}\ndata: {data_str}\n\n"
+    return f"data: {data_str}\n\n"
+
+
+@console_bp.route('/api/console/<instance_key>/stream', methods=['GET'])
+@_console_login_required
+def api_console_stream(instance_key):
+    """基于原生 PTY 内存队列的 Flask SSE 实时控制台日志推送流接口"""
+    _sync_pty_paths()
+    if not pty_manager.is_running(instance_key):
+        with _STATE_LOCK:
+            state = _load_state()
+            if instance_key not in state.get('instances', {}):
+                return jsonify({"success": False, "message": f"实例 '{instance_key}' 不存在"}), 404
+
+    last_event_id = (request.headers.get('Last-Event-ID') or '').strip()
+    raw_offset = (request.args.get('offset') or '').strip()
+    resume_offset = None
+    if last_event_id.isdigit():
+        resume_offset = int(last_event_id)
+    elif raw_offset.isdigit():
+        resume_offset = int(raw_offset)
+
+    client_sock = _extract_client_socket(request.environ)
+
+    def generate():
+        sub = pty_manager.subscribe(instance_key)
+        try:
+            cur_running = pty_manager.is_running(instance_key)
+            cur_offset = pty_manager.get_log_size(instance_key)
+            last_sent_offset = cur_offset
+
+            yield "retry: 2000\n"
+            if resume_offset is not None and 0 <= resume_offset < cur_offset:
+                catchup_lines, catchup_offset = pty_manager.read_since(instance_key, resume_offset)
+                last_sent_offset = catchup_offset
+                yield _format_sse_message({
+                    "type": "connected",
+                    "status": "running" if cur_running else "stopped",
+                    "log_offset": catchup_offset,
+                }, event_id=catchup_offset)
+                if catchup_lines:
+                    yield _format_sse_message({
+                        "type": "log",
+                        "lines": catchup_lines,
+                        "start_offset": resume_offset,
+                        "log_offset": catchup_offset,
+                    }, event_id=catchup_offset)
+            else:
+                yield _format_sse_message({
+                    "type": "connected",
+                    "status": "running" if cur_running else "stopped",
+                    "log_offset": cur_offset,
+                }, event_id=cur_offset)
+
+            idle_ticks = 0
+            while True:
+                if _is_client_disconnected(client_sock):
+                    break
+                try:
+                    event = sub.get(timeout=0.4)
+                except queue.Empty:
+                    if _is_client_disconnected(client_sock):
+                        break
+                    idle_ticks += 1
+                    # 每 ~10 秒发送一次标准 SSE 注释心跳，既防反向代理超时又能通过写操作感知断连
+                    if idle_ticks >= 25:
+                        idle_ticks = 0
+                        yield ": heartbeat\n\n"
+                    continue
+
+                if event is None:
+                    break
+
+                idle_ticks = 0
+                ev_type = event.get('type')
+                ev_offset = event.get('log_offset')
+                if ev_type == 'log' and isinstance(ev_offset, int) and ev_offset <= last_sent_offset:
+                    continue
+                if isinstance(ev_offset, int):
+                    last_sent_offset = max(last_sent_offset, ev_offset)
+                yield _format_sse_message(
+                    event,
+                    event_id=ev_offset if isinstance(ev_offset, int) else None,
+                )
+        except GeneratorExit:
+            pass
+        finally:
+            pty_manager.unsubscribe(instance_key, sub)
+
+    return Response(
+        generate(),
+        mimetype='text/event-stream',
+        headers={
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',
+        },
+    )
 
 
 @console_bp.route('/api/console/<instance_key>/stream_tick', methods=['POST'])
@@ -1819,11 +1910,11 @@ def api_console_kick_player(instance_key):
         else:
             cmd = f'kick "{name}"'
 
-        res = _run_shell(['send_command', instance_key, cmd])
+        res = _send_pty_command(instance_key, cmd)
         if not res.get('success'):
             return jsonify({"success": False, "message": res.get('message', '踢出失败')}), 400
 
-        time.sleep(0.3)
+        _wait_console_log_output(instance_key, start_offset, timeout=0.35)
         players, _, _ = _refresh_instance_players_via_status(state, instance_key)
         admins = _read_admins_simple()
         annotated_players = _annotate_players_with_admins(players, admins)
@@ -1881,19 +1972,18 @@ def api_console_ban_player(instance_key):
 
         if is_running:
             ban_cmd = f'banid {minutes} {steam_id}'
-            res = _run_shell(['send_command', instance_key, ban_cmd])
+            res = _send_pty_command(instance_key, ban_cmd)
             if not res.get('success'):
                 return jsonify({"success": False, "message": res.get('message', '发送封禁指令失败')}), 400
 
             kick_reason = reason or ("永久封禁" if minutes == 0 else f"封禁 {minutes} 分钟")
             if userid is not None and str(userid).isdigit():
-                _run_shell(['send_command', instance_key, f'kickid {int(userid)} "Banned: {kick_reason}"'], record_log=False)
+                _send_pty_command(instance_key, f'kickid {int(userid)} "Banned: {kick_reason}"', record_log=False)
             else:
-                _run_shell(['send_command', instance_key, f'kickid {steam_id} "Banned: {kick_reason}"'], record_log=False)
+                _send_pty_command(instance_key, f'kickid {steam_id} "Banned: {kick_reason}"', record_log=False)
 
             if minutes == 0:
-                _run_shell(['send_command', instance_key, 'writeid'], record_log=False)
-                time.sleep(0.25)
+                _send_pty_command(instance_key, 'writeid', record_log=False)
 
         if minutes == 0:
             remark_parts = [p for p in [name, reason] if p]
@@ -1903,7 +1993,7 @@ def api_console_ban_player(instance_key):
                 return jsonify({"success": False, "message": f"写入封禁配置失败: {exc}"}), 400
 
         if is_running:
-            time.sleep(0.25)
+            _wait_console_log_output(instance_key, start_offset, timeout=0.35)
             players, _, _ = _refresh_instance_players_via_status(state, instance_key)
         else:
             players = []
@@ -1949,9 +2039,9 @@ def api_console_unban_player(instance_key):
         start_offset = _get_log_file_size(instance_key)
         is_running = inst.get('status') == 'running' and _is_real_server_deployed()
         if is_running:
-            _run_shell(['send_command', instance_key, f'removeid {steam_id}'])
-            _run_shell(['send_command', instance_key, 'writeid'], record_log=False)
-            time.sleep(0.2)
+            _send_pty_command(instance_key, f'removeid {steam_id}')
+            _send_pty_command(instance_key, 'writeid', record_log=False)
+            _wait_console_log_output(instance_key, start_offset, timeout=0.25)
 
         _remove_banned_user(steam_id)
         bans = _read_banned_users()
@@ -2006,10 +2096,10 @@ def api_console_add_admin(instance_key):
         sm_installed = _is_sourcemod_installed()
         reloaded = False
         if inst.get('status') == 'running' and _is_real_server_deployed() and sm_installed:
-            res = _run_shell(['send_command', instance_key, 'sm_reloadadmins'])
+            res = _send_pty_command(instance_key, 'sm_reloadadmins')
             if res.get('success'):
                 reloaded = True
-                time.sleep(0.2)
+                _wait_console_log_output(instance_key, start_offset, timeout=0.25)
 
         admins = _read_admins_simple()
         inst['players'] = _annotate_players_with_admins(inst.get('players', []), admins)
@@ -2061,8 +2151,8 @@ def api_console_remove_admin(instance_key):
 
         start_offset = _get_log_file_size(instance_key)
         if inst.get('status') == 'running' and _is_real_server_deployed() and _is_sourcemod_installed():
-            _run_shell(['send_command', instance_key, 'sm_reloadadmins'])
-            time.sleep(0.2)
+            _send_pty_command(instance_key, 'sm_reloadadmins')
+            _wait_console_log_output(instance_key, start_offset, timeout=0.25)
 
         admins = _read_admins_simple()
         inst['players'] = _annotate_players_with_admins(inst.get('players', []), admins)
@@ -2146,7 +2236,7 @@ def api_console_update_settings(instance_key):
         if 'name' in body and str(body['name']).strip():
             inst['name'] = _sanitize_single_line(body['name'], max_len=64)
         if 'hostname' in body and str(body['hostname']).strip():
-            inst['hostname'] = _sanitize_single_line(body['hostname'], max_len=120, strip_double_quotes=True)
+            inst['hostname'] = _sanitize_single_line(body['hostname'], max_len=120, strip_double_quotes=False)
         for field in ('port', 'maxplayers', 'io_encoding'):
             if field in body and str(body[field]).strip():
                 inst[field] = _sanitize_single_line(body[field], max_len=32)
@@ -2155,10 +2245,14 @@ def api_console_update_settings(instance_key):
             exp_val = _sanitize_single_line(body['expires_at'] or '', max_len=40)
             inst['expires_at'] = exp_val if exp_val else '永久有效'
 
-        # 额外启动参数允许显式清空为空字符串
+        # 额外启动参数允许显式清空为空字符串，并使用 shlex.split 预校验语法
         extra_params_modified = False
         if 'extra_params' in body:
             new_extra = _sanitize_single_line(body['extra_params'] or '', max_len=512)
+            try:
+                parse_extra_params(new_extra)
+            except ValueError as exc:
+                return jsonify({"success": False, "message": str(exc)}), 400
             extra_params_modified = (new_extra != old_extra_params)
             inst['extra_params'] = new_extra
 
@@ -2290,7 +2384,7 @@ def api_console_reload_maps(instance_key):
         if is_running:
             # 参照 l4d2_map_vote.sp cmdReload：优先执行 sm_reload_vpk 同步更新插件词条与挂载路径，否则执行原生指令
             reload_cmd = 'sm_reload_vpk' if _is_map_vote_plugin_installed() else 'update_addon_paths; mission_reload'
-            res = _run_shell(['send_command', instance_key, reload_cmd])
+            res = _send_pty_command(instance_key, reload_cmd)
             if res.get('success'):
                 new_logs, new_offset = _wait_console_log_output(instance_key, start_offset, timeout=0.9)
 
@@ -2360,10 +2454,10 @@ def api_console_switch_map(instance_key):
         if is_running:
             # 切换到三方地图章节前自动刷新 VPK 挂载路径，确保新上传的三方图无需重启即可加载
             if not info.get("builtin", False):
-                _run_shell(['send_command', instance_key, 'update_addon_paths; mission_reload'], record_log=False)
-                time.sleep(0.15)
+                _send_pty_command(instance_key, 'update_addon_paths; mission_reload', record_log=False)
+                _wait_console_log_output(instance_key, start_offset, timeout=0.2)
 
-            res = _run_shell(['send_command', instance_key, f'changelevel {actual_map}'])
+            res = _send_pty_command(instance_key, f'changelevel {actual_map}')
             if not res.get('success'):
                 return jsonify({"success": False, "message": res.get('message', '发送切换地图指令失败')}), 400
 
