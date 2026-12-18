@@ -11,7 +11,7 @@ from console_routes import (
     record_instance_started,
 )
 from pty_manager import pty_manager
-from settings_routes import settings_bp
+from settings_routes import settings_bp, build_deploy_env
 
 app = Flask(__name__)
 app.register_blueprint(console_bp)
@@ -168,9 +168,21 @@ def api_action():
 
     # 对于长时间运行的部署任务，使用流式响应
     if action == 'deploy_server':
-        logger.log_api_call('/api/action', 'POST', api_params, "started", "开始部署服务器")
+        deploy_env = build_deploy_env()
+        deploy_log_params = {
+            "action": action,
+            "deploy_mode": deploy_env.get("DEPLOY_MODE", "hybrid_4step"),
+            "sources_count": len([u for u in deploy_env.get("STEAMCMD_SOURCES", "").splitlines() if u.strip()]),
+            "steam_account_configured": bool(
+                (deploy_env.get("STEAM_USER") or os.getenv("STEAM_USER", "")).strip()
+                and (deploy_env.get("STEAM_PASSWORD") or os.getenv("STEAM_PASSWORD", "")).strip()
+            ),
+        }
+        logger.log_api_call('/api/action', 'POST', deploy_log_params, "started", "开始部署服务器")
         def generate_log():
             command = ['bash', SCRIPT_PATH, action]
+            env = os.environ.copy()
+            env.update(deploy_env)
             process = subprocess.Popen(
                 command,
                 stdout=subprocess.PIPE,
@@ -178,14 +190,15 @@ def api_action():
                 text=True,
                 encoding='utf-8',
                 errors='replace',
-                bufsize=1
+                bufsize=1,
+                env=env,
             )
             for line in iter(process.stdout.readline, ''):
                 yield f"data: {line}\n\n"
             process.stdout.close()
             rc = process.wait()
             status = "completed" if rc == 0 else "failed"
-            logger.log_api_call('/api/action', 'POST', api_params, status, f"部署完成，退出码: {rc}")
+            logger.log_api_call('/api/action', 'POST', deploy_log_params, status, f"部署完成，退出码: {rc}")
         return Response(generate_log(), mimetype='text/event-stream')
 
     # 实例生命周期与控制台命令统一由原生 PTY 管理器接管，不再通过 Shell 脚本调用 screen

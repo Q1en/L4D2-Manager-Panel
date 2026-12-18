@@ -16,6 +16,11 @@ fi
 # 服务器实例已迁移至 Web 管理面板动态创建与管理，无需在此脚本中配置
 ServerRoot="${SERVER_ROOT:-/home/steam/l4d2server}"
 SteamCMDDir="${STEAMCMD_DIR:-/home/steam/steamcmd}"
+
+# SteamCMD 默认下载源（默认依次回退：SteamChina 国内 CDN → 官方源 → GitHub 代理）
+STEAMCMD_URL_CN="https://cdn.steamchina.eccdnx.com/client/installer/steamcmd_linux.tar.gz"
+STEAMCMD_URL_OFFICIAL="https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz"
+STEAMCMD_URL_PROXY="https://gh-proxy.com/github.com/apples1949/SteamCmdLinuxFile/releases/download/steamcmd-latest/steamcmd_linux.tar.gz"
 # #################################################################
 
 
@@ -31,32 +36,114 @@ mkdir -p "$PluginSourceDir" "$ReceiptsDir" "$InstallerDir" "$ServerRoot"
 
 # --- 核心功能函数 ---
 
+# 通过 unbuffer 运行 steamcmd 并清洗 ANSI 转义码，保证日志可流式输出到前端
+function Invoke-SteamCMD() {
+    unbuffer "$SteamCMDDir/steamcmd.sh" "$@" | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+    return ${PIPESTATUS[0]}
+}
+
+# 获取 SteamCMD：已存在则跳过，否则按配置的多源顺序依次回退下载
+function Get-SteamCMD() {
+    local steamcmd_executable="$SteamCMDDir/steamcmd.sh"
+    if [ -f "$steamcmd_executable" ]; then
+        return 0
+    fi
+    echo "未找到 SteamCMD，尝试自动下载..."
+    mkdir -p "$SteamCMDDir"
+
+    local sources=()
+    if [ -n "${STEAMCMD_SOURCES:-}" ]; then
+        local line
+        while IFS= read -r line; do
+            line="${line//$'\r'/}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            if [ -n "$line" ]; then
+                sources+=("$line")
+            fi
+        done <<< "$STEAMCMD_SOURCES"
+    fi
+
+    if [ ${#sources[@]} -eq 0 ]; then
+        sources=("$STEAMCMD_URL_CN" "$STEAMCMD_URL_OFFICIAL" "$STEAMCMD_URL_PROXY")
+    fi
+
+    local total=${#sources[@]}
+    local idx=0
+    local src
+    for src in "${sources[@]}"; do
+        idx=$((idx + 1))
+        echo "[$idx/$total] 下载源: $src"
+        rm -f "$SteamCMDDir/steamcmd_linux.tar.gz"
+        if wget -T 60 -t 1 -O "$SteamCMDDir/steamcmd_linux.tar.gz" "$src" \
+           && tar -xzf "$SteamCMDDir/steamcmd_linux.tar.gz" -C "$SteamCMDDir" \
+           && [ -f "$steamcmd_executable" ]; then
+            rm -f "$SteamCMDDir/steamcmd_linux.tar.gz"
+            echo "SteamCMD 下载成功。"
+            return 0
+        fi
+        echo "该下载源失败或内容无效，尝试下一个..."
+    done
+
+    rm -f "$SteamCMDDir/steamcmd_linux.tar.gz"
+    echo "所有下载源均失败，无法获取 SteamCMD。" >&2
+    return 1
+}
+
 function Deploy-L4D2Server_NonInteractive() {
     echo "--- 开始部署/更新 L4D2 服务器 ---"
-    local steamcmd_executable="$SteamCMDDir/steamcmd.sh"
-
-    if [ ! -f "$steamcmd_executable" ]; then
-        echo "未找到 SteamCMD，尝试自动下载..."
-        mkdir -p "$SteamCMDDir"
-        wget -O "$SteamCMDDir/steamcmd_linux.tar.gz" "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz"
-        tar -xvzf "$SteamCMDDir/steamcmd_linux.tar.gz" -C "$SteamCMDDir"
-        rm "$SteamCMDDir/steamcmd_linux.tar.gz"
+    if ! Get-SteamCMD; then
+        return 1
     fi
 
-    # 优先使用环境变量中的用户名和密码
-    if [ -n "$STEAM_USER" ] && [ -n "$STEAM_PASSWORD" ]; then
-        echo "使用账户: $STEAM_USER"
-        unbuffer "$steamcmd_executable" +force_install_dir "$ServerRoot" +login "$STEAM_USER" "$STEAM_PASSWORD" +app_update 222860 validate +quit | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+    local deploy_mode="${DEPLOY_MODE:-hybrid_4step}"
+    local rc=0
+
+    if [ "$deploy_mode" = "hybrid_4step" ]; then
+        # 四步混合平台下载法：刷新 Linux/Windows app_info_update → 先拉取 Windows 平台双平台共享主体文件 → 切回 Linux 平台补齐专属文件并校验
+        echo "下载方式: 四步混合平台下载（匿名模式）"
+        echo "[1/4] 刷新 Linux 平台应用信息..."
+        Invoke-SteamCMD +force_install_dir "$ServerRoot" +login anonymous +@sSteamCmdForcePlatformType linux +app_info_update 1 +quit
+        rc=$?
+        if [ $rc -eq 0 ]; then
+            echo "[2/4] 刷新 Windows 平台应用信息..."
+            Invoke-SteamCMD +force_install_dir "$ServerRoot" +login anonymous +@sSteamCmdForcePlatformType windows +app_info_update 1 +quit
+            rc=$?
+        fi
+        if [ $rc -eq 0 ]; then
+            echo "[3/4] 下载 Windows 平台主体文件..."
+            Invoke-SteamCMD +force_install_dir "$ServerRoot" +login anonymous +@sSteamCmdForcePlatformType windows +app_update 222860 validate +quit
+            rc=$?
+        fi
+        if [ $rc -eq 0 ]; then
+            echo "[4/4] 下载 Linux 平台专属文件并校验..."
+            Invoke-SteamCMD +force_install_dir "$ServerRoot" +login anonymous +@sSteamCmdForcePlatformType linux +app_update 222860 validate +quit
+            rc=$?
+        fi
     else
-        # 否则，使用匿名登录
-        echo "使用匿名 (anonymous) 登录。"
-        unbuffer "$steamcmd_executable" +force_install_dir "$ServerRoot" +login anonymous +app_update 222860 validate +quit | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+        echo "下载方式: 标准下载"
+        # 优先使用已配置的用户名和密码（面板设置或环境变量）
+        if [ -n "$STEAM_USER" ] && [ -n "$STEAM_PASSWORD" ]; then
+            echo "使用账户: $STEAM_USER"
+            Invoke-SteamCMD +force_install_dir "$ServerRoot" +login "$STEAM_USER" "$STEAM_PASSWORD" +app_update 222860 validate +quit
+            rc=$?
+        else
+            # 否则，使用匿名登录
+            echo "使用匿名 (anonymous) 登录。"
+            Invoke-SteamCMD +force_install_dir "$ServerRoot" +login anonymous +app_update 222860 validate +quit
+            rc=$?
+        fi
     fi
-    
-    if [ ${PIPESTATUS[0]} -eq 0 ]; then
+
+    if [ $rc -eq 0 ]; then
         echo "--- L4D2 服务器文件部署/更新成功! ---"
     else
-        echo "--- SteamCMD 执行失败，请检查以上日志。 ---" >&2
+        echo "--- SteamCMD 执行失败（退出码: $rc），请检查以上日志。 ---" >&2
+        if [ "$deploy_mode" = "hybrid_4step" ]; then
+            echo "--- 若匿名下载反复失败，可在「系统设置 -> 部署与下载」中配置 Steam 账户并切换为「标准下载」后重试。 ---" >&2
+        elif [ -z "$STEAM_USER" ]; then
+            echo "--- 若匿名下载反复失败，可在「系统设置 -> 部署与下载」中切换为「四步混合平台下载」，或配置 Steam 账户后重试。 ---" >&2
+        fi
         return 1
     fi
 }
