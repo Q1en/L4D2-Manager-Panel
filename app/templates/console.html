@@ -199,7 +199,14 @@
                             <code class="id-code" id="metaInstanceId">-</code>
                         </div>
                         <button type="button" class="copy-icon-btn" data-copy-target="metaInstanceId" title="复制 ID" data-i18n-title="con.copy_id" aria-label="复制实例 ID">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            <span class="maps-copy-morph" aria-hidden="true">
+                                <span class="maps-copy-morph-icon maps-copy-morph-icon--copy">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                </span>
+                                <span class="maps-copy-morph-icon maps-copy-morph-icon--check">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                </span>
+                            </span>
                         </button>
                     </div>
                     <div class="id-row">
@@ -208,7 +215,14 @@
                             <code class="id-code" id="metaNodeId">-</code>
                         </div>
                         <button type="button" class="copy-icon-btn" data-copy-target="metaNodeId" title="复制 ID" data-i18n-title="con.copy_id" aria-label="复制节点 ID">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            <span class="maps-copy-morph" aria-hidden="true">
+                                <span class="maps-copy-morph-icon maps-copy-morph-icon--copy">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                </span>
+                                <span class="maps-copy-morph-icon maps-copy-morph-icon--check">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                </span>
+                            </span>
                         </button>
                     </div>
                 </div>
@@ -1525,9 +1539,13 @@
             if (!text || text === '-') return;
             try {
                 await copyToClipboard(text);
-                btn.classList.add('copied');
+                if (btn._copyTimer) clearTimeout(btn._copyTimer);
+                btn.classList.add('is-copied');
                 showToast(t('con.copied'));
-                setTimeout(() => btn.classList.remove('copied'), 1400);
+                btn._copyTimer = setTimeout(() => {
+                    btn.classList.remove('is-copied');
+                    btn._copyTimer = null;
+                }, 1400);
             } catch (_) {
                 showToast(t('con.copy_failed'));
             }
@@ -2758,7 +2776,7 @@
                             <div class="map-empty-box">
                                 <div class="map-empty-box-title">${escapeHtml(t('con.modal.maps.empty_third_party_title'))}</div>
                                 <div>${escapeHtml(t('con.modal.maps.empty_third_party_desc'))}</div>
-                                <a href="/files" class="ctrl-btn ctrl-btn-sm ctrl-btn-primary-soft" style="text-decoration:none;margin-top:4px;">${escapeHtml(t('con.modal.maps.open_fm'))}</a>
+                                <a href="/maps" class="ctrl-btn ctrl-btn-sm ctrl-btn-primary-soft" style="text-decoration:none;margin-top:4px;">${escapeHtml(t('con.modal.maps.open_fm'))}</a>
                             </div>
                         `;
                     } else {

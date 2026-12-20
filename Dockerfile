@@ -15,11 +15,26 @@ RUN dpkg --add-architecture i386 && \
     ca-certificates \
     sudo \
     expect \
-    unzip \
-    unrar-free \
-    p7zip-full \
     lib32gcc-s1 \
     && rm -rf /var/lib/apt/lists/*
+
+# 拉取最新版 7-Zip Linux 独立二进制文件
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+        amd64) sz_arch="x64" ;; \
+        arm64) sz_arch="arm64" ;; \
+        i386)  sz_arch="x86" ;; \
+        armhf) sz_arch="arm" ;; \
+        *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    url="$(python3 -c 'import json,sys,urllib.request; arch=sys.argv[1]; data=json.load(urllib.request.urlopen("https://api.github.com/repos/ip7z/7zip/releases/latest", timeout=20)); asset=next(a["browser_download_url"] for a in data.get("assets",[]) if a["name"].endswith(f"-linux-{arch}.tar.xz")); print(asset)' "$sz_arch")"; \
+    wget -q -O /tmp/7z.tar.xz "$url"; \
+    python3 -c 'import shutil, tarfile; tf = tarfile.open("/tmp/7z.tar.xz", "r:xz"); m = next(x for x in tf.getmembers() if x.name.lstrip("./") == "7zz"); src = tf.extractfile(m); out = open("/usr/local/bin/7zz", "wb"); shutil.copyfileobj(src, out); out.close(); src.close(); tf.close()'; \
+    chmod 755 /usr/local/bin/7zz; \
+    ln -sf /usr/local/bin/7zz /usr/local/bin/7z; \
+    rm -f /tmp/7z.tar.xz; \
+    /usr/local/bin/7zz i >/dev/null
 
 # 复制 Python 依赖文件并安装
 COPY ./app/requirements.txt .

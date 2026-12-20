@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地图管理 - L4D2 管理面板</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% include '_head_nav.html' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='maps.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="{{ url_for('static', filename='maps.js') }}" defer></script>
+</head>
+<body class="maps-body">
+
+    <div class="toast-stack" id="mapsToastStack" aria-live="polite"></div>
+
+    {% with active_page='maps' %}{% include '_global_navbar.html' %}{% endwith %}
+
+    <div class="main-container">
+        <header class="page-header">
+            <h1 data-i18n="page.maps">地图管理</h1>
+            <div class="page-header-actions">
+                {% with active_page='maps', nav_btn_variant='header' %}{% include '_settings_nav_btn.html' %}{% endwith %}
+                <a href="/" class="btn btn-secondary">
+                    <i data-feather="arrow-left" style="width:16px; height:16px;"></i>
+                    <span data-i18n="nav.back_dashboard">返回仪表盘</span>
+                </a>
+            </div>
+        </header>
+
+        <div class="maps-stack">
+            <!-- 未部署轻量提示条 -->
+            <div id="mapsDeployNotice" class="maps-notice-banner" hidden>
+                <div class="maps-notice-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="8" x2="12" y2="12"></line>
+                        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                    </svg>
+                    <span data-i18n="maps.notice.undeployed">尚未检测到已部署的 L4D2 服务端核心文件；您仍可提前上传或下载地图包，安装后将自动保存至 left4dead2/addons 目录。</span>
+                </div>
+                <a href="/files" class="maps-notice-link" data-i18n="maps.notice.go_deploy">前往部署服务端 -></a>
+            </div>
+
+            <!-- 紧凑型概览指标条（4 列等宽单行，64-76px 高，左图标 + 右上下排布） -->
+            <section class="maps-stats-bar" aria-label="地图概览指标">
+                <div class="maps-stat-card">
+                    <span class="maps-stat-icon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+                            <line x1="8" y1="2" x2="8" y2="18"></line>
+                            <line x1="16" y1="6" x2="16" y2="22"></line>
+                        </svg>
+                    </span>
+                    <div class="maps-stat-body">
+                        <span class="maps-stat-label" data-i18n="maps.kpi.local_vpks">本地三方地图包</span>
+                        <span id="kpiMapCount" class="maps-stat-value">0</span>
+                    </div>
+                </div>
+
+                <div class="maps-stat-card">
+                    <span class="maps-stat-icon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                            <polyline points="2 17 12 22 22 17"></polyline>
+                            <polyline points="2 12 12 17 22 12"></polyline>
+                        </svg>
+                    </span>
+                    <div class="maps-stat-body">
+                        <span class="maps-stat-label" data-i18n="maps.kpi.campaigns">识别战役 / 章节</span>
+                        <span id="kpiCampaignCount" class="maps-stat-value">0 / 0</span>
+                    </div>
+                </div>
+
+                <div class="maps-stat-card" id="kpiStorageCard">
+                    <span class="maps-stat-icon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                        </svg>
+                    </span>
+                    <div class="maps-stat-body">
+                        <span class="maps-stat-label" data-i18n="maps.kpi.disk_usage">地图占用空间</span>
+                        <div class="maps-stat-value-row">
+                            <span id="kpiMapStorage" class="maps-stat-value">0 B</span>
+                            <span id="kpiDiskFreeMeta" class="maps-stat-meta" hidden></span>
+                        </div>
+                        <div id="kpiDiskBarWrap" class="maps-disk-track" hidden aria-hidden="true">
+                            <div id="kpiDiskUsedFill" class="maps-disk-used"></div>
+                            <div id="kpiDiskMapsFill" class="maps-disk-maps"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    id="kpiQueueCard"
+                    class="maps-stat-card maps-stat-card--clickable"
+                    data-i18n-title="maps.kpi.open_queue_tip"
+                    title="点击打开后台任务队列"
+                >
+                    <span class="maps-stat-icon maps-stat-icon--queue" id="kpiQueueIcon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                    </span>
+                    <div class="maps-stat-body">
+                        <div class="maps-stat-label-row">
+                            <span class="maps-stat-label" data-i18n="maps.kpi.task_queue">后台任务状态</span>
+                            <svg class="maps-stat-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="9 18 15 12 9 6"></polyline>
+                            </svg>
+                        </div>
+                        <span id="kpiQueueSummary" class="maps-stat-value" data-i18n="maps.kpi.queue_idle">空闲</span>
+                    </div>
+                </button>
+            </section>
+
+            <!-- 核心工作区：本地地图库（固定高度原地切换工具栏 + 推挤式右侧详情分栏） -->
+            <section class="maps-library-card" aria-label="本地地图库">
+                <!-- 固定高度独立工具栏容器（默认态 <-> 上下文操作栏 原地无缝替换，零高度抖动） -->
+                <div class="maps-library-toolbar" id="mapsLibraryToolbar">
+                    <!-- 默认态（选中 0 项） -->
+                    <div id="toolbarDefaultMode" class="maps-toolbar-layer maps-toolbar-default">
+                        <div class="maps-search-box">
+                            <svg class="maps-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input
+                                type="text"
+                                id="localMapSearchInput"
+                                class="maps-search-input"
+                                autocomplete="off"
+                                data-i18n-placeholder="maps.local.search_ph"
+                                placeholder="搜索地图名称、文件名(.vpk)、章节代码、作者或工坊 ID..."
+                            >
+                            <kbd id="searchKbdHint" class="maps-search-kbd" aria-hidden="true">/</kbd>
+                            <button type="button" id="btnClearMapSearch" class="maps-search-clear" aria-label="清空搜索" hidden>&times;</button>
+                        </div>
+
+                        <div class="maps-toolbar-actions">
+                            <!-- 筛选与排序圆角图标按钮（SlidersHorizontal 双横杠滑块） -->
+                            <button
+                                type="button"
+                                id="btnFilterSortMenu"
+                                class="maps-icon-btn"
+                                data-tooltip="筛选与排序"
+                                aria-label="筛选与排序"
+                                aria-haspopup="menu"
+                                aria-expanded="false"
+                                aria-controls="filterSortPopover"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="20" y1="7" x2="11.5" y2="7"></line>
+                                    <line x1="6.5" y1="7" x2="4" y2="7"></line>
+                                    <circle cx="9" cy="7" r="2.5"></circle>
+                                    <line x1="20" y1="17" x2="17.5" y2="17"></line>
+                                    <line x1="12.5" y1="17" x2="4" y2="17"></line>
+                                    <circle cx="15" cy="17" r="2.5"></circle>
+                                </svg>
+                                <span id="filterSortActiveDot" class="maps-icon-active-dot" hidden></span>
+                            </button>
+
+                            <!-- 次级图标按钮：重载 VPK / 刷新 -->
+                            <button
+                                type="button"
+                                id="btnReloadLocalMaps"
+                                class="maps-icon-btn"
+                                data-tooltip="重载 VPK / 刷新"
+                                aria-label="重载 VPK / 刷新"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="23 4 23 10 17 10"></polyline>
+                                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                                </svg>
+                            </button>
+
+                            <!-- 右侧详情面板开关按钮：详细信息 -->
+                            <button
+                                type="button"
+                                id="btnToggleInspector"
+                                class="maps-btn maps-btn--outline maps-inspector-toggle"
+                                aria-expanded="false"
+                                aria-controls="mapInspectorPane"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                                    <line x1="15" y1="3" x2="15" y2="21"></line>
+                                </svg>
+                                <span data-i18n="maps.toolbar.details">详细信息</span>
+                            </button>
+
+                            <!-- 主操作按钮：+ 添加地图 -->
+                            <button type="button" id="btnOpenAddMapModal" class="maps-btn maps-btn--primary">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                </svg>
+                                <span data-i18n="maps.header.add_map">添加地图</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 选中态（选中 >= 1 项，原地淡入替换，高度完全一致） -->
+                    <div id="toolbarContextMode" class="maps-toolbar-layer maps-toolbar-context" hidden>
+                        <div class="maps-ctx-actions">
+                            <button type="button" id="btnCtxCopyWs" class="maps-ctx-btn" data-ctx-single>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                </svg>
+                                <span data-i18n="maps.cmd.copy_ws_id">复制工坊 ID</span>
+                            </button>
+
+                            <button type="button" id="btnCtxBatchCopyWs" class="maps-ctx-btn" data-ctx-multi hidden>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                </svg>
+                                <span data-i18n="maps.cmd.batch_copy_ws_id">批量复制工坊 ID</span>
+                            </button>
+
+                            <button type="button" id="btnCtxOpenWs" class="maps-ctx-btn" data-ctx-single>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                                    <polyline points="15 3 21 3 21 9"></polyline>
+                                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                                </svg>
+                                <span data-i18n="maps.cmd.open_ws">打开工坊页面</span>
+                            </button>
+
+                            <button type="button" id="btnCtxRename" class="maps-ctx-btn" data-ctx-single>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 20h9"></path>
+                                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                                </svg>
+                                <span data-i18n="maps.local.btn_rename">重命名</span>
+                            </button>
+
+                            <button type="button" id="btnCtxDelete" class="maps-ctx-btn maps-ctx-btn--danger">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="3 6 5 6 21 6"></polyline>
+                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                    <path d="M10 11v6"></path>
+                                    <path d="M14 11v6"></path>
+                                </svg>
+                                <span data-i18n="maps.local.btn_delete">删除</span>
+                            </button>
+                        </div>
+
+                        <div class="maps-ctx-right">
+                            <button
+                                type="button"
+                                id="btnCtxClearSelection"
+                                class="maps-ctx-selected-pill"
+                                data-i18n-title="maps.cmd.clear_selection_tip"
+                                title="清空选择 (Esc)"
+                            >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                                <span id="ctxSelectedText">已选择 0 项</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                id="btnCtxInspector"
+                                class="maps-btn maps-btn--outline maps-inspector-toggle"
+                                aria-expanded="false"
+                                aria-controls="mapInspectorPane"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                                    <line x1="15" y1="3" x2="15" y2="21"></line>
+                                </svg>
+                                <span data-i18n="maps.toolbar.details">详细信息</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 推挤式分栏主体：左侧地图列表 (flex-1 min-w-0) + 右侧非模态详情面板 -->
+                <div id="mapsWorkspaceSplit" class="maps-workspace-split">
+                    <div class="maps-table-pane">
+                        <!-- 移动端卡片列表快捷全选栏 -->
+                        <div id="mobileSelectAllBar" class="maps-mobile-selectbar" hidden>
+                            <label class="maps-mobile-select-label">
+                                <input type="checkbox" id="mobileSelectAllCheckbox" class="maps-checkbox">
+                                <span data-i18n="maps.local.select_all">全选</span>
+                            </label>
+                            <span id="mobileMapsCountText" class="maps-sub-count"></span>
+                        </div>
+
+                        <!-- 高可读性数据表格 / 移动端紧凑卡片列表 -->
+                        <div id="localMapsTableContainer" class="maps-table-wrap">
+                            <div class="maps-empty-state" data-i18n="maps.local.loading">正在扫描本地地图目录...</div>
+                        </div>
+
+                        <!-- 精简底栏统计 -->
+                        <div class="maps-library-footer" id="localMapsFooter" hidden>
+                            <span id="localMapsSubSummary" class="maps-sub-count"></span>
+                        </div>
+                    </div>
+
+                    <!-- 小屏 (<1024px) 覆盖式抽屉浅色遮罩 -->
+                    <div id="inspectorBackdrop" class="maps-inspector-backdrop" hidden></div>
+
+                    <!-- 非模态推挤式右侧详情面板（Docked Right Inspector Pane） -->
+                    <aside id="mapInspectorPane" class="maps-inspector-pane" aria-label="地图详细信息" aria-hidden="true">
+                        <div class="maps-inspector-inner">
+                            <div class="maps-inspector-header">
+                                <div class="maps-inspector-title-wrap">
+                                    <h3 id="inspectorTitle" class="maps-inspector-title" data-i18n="maps.toolbar.details">详细信息</h3>
+                                    <span id="inspectorBadge"></span>
+                                </div>
+                                <button type="button" id="btnCloseInspector" class="maps-modal-close" aria-label="关闭">&times;</button>
+                            </div>
+                            <div id="inspectorBody" class="maps-inspector-scroll"></div>
+                        </div>
+                    </aside>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- 按需组件 1：「添加地图」Modal 弹窗（Tab 切换 + 底部统一同名覆盖） -->
+    <div id="addMapModal" class="maps-modal-backdrop" hidden>
+        <div class="maps-modal-dialog maps-modal-dialog--add" role="dialog" aria-modal="true" aria-labelledby="addMapModalTitle">
+            <div class="maps-modal-header">
+                <h3 id="addMapModalTitle" class="maps-modal-title" data-i18n="maps.add_modal.title">添加地图</h3>
+                <button type="button" class="maps-modal-close" data-close-modal="addMapModal" aria-label="关闭">&times;</button>
+            </div>
+
+            <div class="maps-modal-tabs" id="addMapTabs" role="tablist">
+                <button type="button" class="maps-modal-tab is-active" data-add-tab="upload" role="tab" aria-selected="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="17 8 12 3 7 8"></polyline>
+                        <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                    <span data-i18n="maps.add_modal.tab_upload">本地分片上传</span>
+                    <span id="uploadTabActiveBadge" class="maps-tab-badge" hidden>0</span>
+                </button>
+                <button type="button" class="maps-modal-tab" data-add-tab="download" role="tab" aria-selected="false">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                    </svg>
+                    <span data-i18n="maps.add_modal.tab_download">链接与工坊解析</span>
+                </button>
+            </div>
+
+            <div class="maps-modal-body">
+                <!-- Tab 1：本地分片上传 -->
+                <div id="addMapTabUpload" class="maps-tab-panel">
+                    <div
+                        id="mapUploadDropzone"
+                        class="maps-dropzone"
+                        role="button"
+                        tabindex="0"
+                        aria-label="选择或拖拽地图文件上传"
+                    >
+                        <input type="file" id="mapUploadInput" accept=".vpk,.zip,.rar,.7z" multiple hidden>
+                        <div class="maps-dropzone-icon" aria-hidden="true">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                        </div>
+                        <div class="maps-dropzone-title" data-i18n="maps.upload.drop_title">点击选择或拖拽地图文件到此处上传</div>
+                        <div class="maps-dropzone-sub" data-i18n="maps.upload.drop_desc">压缩包将自动安全解压提取 .vpk 至 addons 目录；中断后重选原文件自动断点续传</div>
+                        <div class="maps-format-chips" aria-hidden="true">
+                            <span class="maps-ext-chip">.vpk</span>
+                            <span class="maps-ext-chip">.zip</span>
+                            <span class="maps-ext-chip">.rar</span>
+                            <span class="maps-ext-chip">.7z</span>
+                        </div>
+                    </div>
+
+                    <div id="uploadSessionContainer" class="maps-upload-list" hidden></div>
+                </div>
+
+                <!-- Tab 2：链接与工坊解析 -->
+                <div id="addMapTabDownload" class="maps-tab-panel" hidden>
+                    <textarea
+                        id="mapDownloadInput"
+                        class="maps-dl-textarea"
+                        rows="5"
+                        data-i18n-placeholder="maps.dl.placeholder"
+                        placeholder="每行输入一个下载源，支持混合批量提交：&#10;• 直链 (.vpk/.zip/.rar/.7z)：https://example.com/maps/l4d_yama.zip&#10;• Steam 创意工坊 / 合集链接：https://steamcommunity.com/sharedfiles/filedetails/?id=170392241&#10;• 纯工坊数字 ID 或合集 ID：170392241"
+                    ></textarea>
+
+                    <div class="maps-source-tags">
+                        <span class="maps-src-tag" data-i18n="maps.dl.tag_direct">HTTP/HTTPS 直链</span>
+                        <span class="maps-src-tag" data-i18n="maps.dl.tag_workshop">创意工坊单品</span>
+                        <span class="maps-src-tag" data-i18n="maps.dl.tag_collection">创意工坊合集</span>
+                        <span class="maps-src-tag" data-i18n="maps.dl.tag_id">工坊数字 ID</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 弹窗底部统一放置 同名覆盖 复选框 + 对应操作按钮 -->
+            <div class="maps-modal-footer maps-modal-footer--between">
+                <label class="maps-inline-switch" data-i18n-title="maps.common.overwrite_tip" title="若存在同名 .vpk 地图文件则自动覆盖">
+                    <input type="checkbox" id="addMapOverwriteCheck" checked>
+                    <span data-i18n="maps.common.overwrite">同名覆盖</span>
+                </label>
+
+                <div class="maps-modal-footer-actions">
+                    <div id="addModalUploadActions" class="maps-modal-action-group">
+                        <button type="button" class="maps-btn maps-btn--outline" data-close-modal="addMapModal" data-i18n="con.common.close">关闭</button>
+                    </div>
+                    <div id="addModalDownloadActions" class="maps-modal-action-group" hidden>
+                        <button type="button" id="btnParseSources" class="maps-btn maps-btn--outline">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <span data-i18n="maps.dl.btn_parse">解析预览</span>
+                        </button>
+                        <button type="button" id="btnEnqueueSources" class="maps-btn maps-btn--primary">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span data-i18n="maps.dl.btn_enqueue">加入下载队列</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 按需组件 2：「链接 / 创意工坊合集解析预览」弹窗 -->
+    <div id="parsePreviewModal" class="maps-modal-backdrop maps-modal-backdrop--top" hidden>
+        <div class="maps-modal-dialog maps-modal-dialog--wide" role="dialog" aria-modal="true" aria-labelledby="parsePreviewModalTitle">
+            <div class="maps-modal-header">
+                <h3 id="parsePreviewModalTitle" class="maps-modal-title" data-i18n="maps.parse_modal.title">解析预览与选择下载</h3>
+                <button type="button" class="maps-modal-close" data-close-modal="parsePreviewModal" aria-label="关闭">&times;</button>
+            </div>
+            <div id="parsePreviewModalBody" class="maps-modal-body"></div>
+            <div class="maps-modal-footer maps-modal-footer--between">
+                <span id="parsePreviewSummaryText" class="maps-sub-count"></span>
+                <div class="maps-modal-action-group">
+                    <button type="button" class="maps-btn maps-btn--outline" data-close-modal="parsePreviewModal" data-i18n="con.common.cancel">取消</button>
+                    <button type="button" id="btnConfirmParsedDownload" class="maps-btn maps-btn--primary" data-i18n="maps.parse_modal.confirm">加入下载队列</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 按需组件 3：「后台任务队列」右侧抽屉 -->
+    <div id="taskQueueDrawerBackdrop" class="maps-drawer-backdrop" hidden>
+        <aside id="taskQueueDrawer" class="maps-drawer" role="dialog" aria-modal="true" aria-labelledby="taskQueueDrawerTitle">
+            <div class="maps-drawer-header">
+                <div class="maps-drawer-title-group">
+                    <h2 id="taskQueueDrawerTitle" class="maps-drawer-title" data-i18n="maps.queue.title">后台任务队列</h2>
+                    <div id="queueCountPills" class="maps-queue-pills"></div>
+                </div>
+                <div class="maps-drawer-header-actions">
+                    <button type="button" id="btnRefreshTasks" class="maps-icon-btn maps-icon-btn--sm" data-tooltip="刷新" aria-label="刷新">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10"></polyline>
+                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                        </svg>
+                    </button>
+                    <button type="button" id="btnClearFinishedTasks" class="maps-btn maps-btn--ghost maps-btn--xs" hidden>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                        </svg>
+                        <span data-i18n="maps.queue.clear_finished">清除已完成</span>
+                    </button>
+                    <button type="button" id="btnCloseQueueDrawer" class="maps-modal-close" aria-label="关闭">&times;</button>
+                </div>
+            </div>
+
+            <div id="downloadTasksContainer" class="maps-drawer-body"></div>
+        </aside>
+    </div>
+
+    <!-- 按需组件 5：右下角紧凑可折叠悬浮任务进度卡片（抽屉关闭且有运行中任务时显示） -->
+    <div id="floatingTaskWidget" class="maps-floating-widget" hidden aria-live="polite">
+        <div class="maps-float-header" id="floatingTaskHeader">
+            <button type="button" id="btnFloatOpenDrawer" class="maps-float-title-btn">
+                <span class="maps-pulse-dot" aria-hidden="true"></span>
+                <span id="floatingTaskSummary" class="maps-float-summary">0 个任务进行中</span>
+                <span id="floatingTaskPct" class="maps-float-pct"></span>
+            </button>
+            <div class="maps-float-controls">
+                <button type="button" id="btnFloatToggleCollapse" class="maps-float-icon-btn" aria-expanded="true" aria-label="折叠">
+                    <svg class="maps-float-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </button>
+            </div>
+        </div>
+        <div id="floatingTaskBody" class="maps-float-body">
+            <div id="floatingTaskList" class="maps-float-list"></div>
+            <button type="button" id="btnFloatFooterOpen" class="maps-float-footer-link">
+                <span data-i18n="maps.queue.float_open">查看队列</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- 全局全屏半透明拖拽上传蒙层 -->
+    <div id="globalDropOverlay" class="maps-global-drop" hidden aria-hidden="true">
+        <div class="maps-global-drop-card">
+            <div class="maps-global-drop-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+            </div>
+            <div class="maps-global-drop-title" data-i18n="maps.drop_overlay.title">释放文件立即上传地图</div>
+            <div class="maps-global-drop-desc" data-i18n="maps.drop_overlay.desc">支持 .vpk / .zip / .rar / .7z，压缩包将自动解压提取 .vpk 至 addons 目录</div>
+            <div class="maps-format-chips">
+                <span class="maps-ext-chip">.vpk</span>
+                <span class="maps-ext-chip">.zip</span>
+                <span class="maps-ext-chip">.rar</span>
+                <span class="maps-ext-chip">.7z</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 筛选与排序分组下拉浮层（挂载于 body 层级，避免容器裁切） -->
+    <div id="filterSortPopover" class="maps-fs-popover" role="menu" aria-label="筛选与排序" hidden>
+        <div class="maps-fs-group" role="group" aria-label="地图类型">
+            <button type="button" class="maps-fs-item is-active" data-fs-kind="all" role="menuitemradio" aria-checked="true">
+                <span class="maps-fs-icon" aria-hidden="true">
+                    <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                    </svg>
+                </span>
+                <span class="maps-fs-label" data-i18n="maps.local.tab_all">全部</span>
+            </button>
+            <button type="button" class="maps-fs-item" data-fs-kind="campaign" role="menuitemradio" aria-checked="false">
+                <span class="maps-fs-icon" aria-hidden="true">
+                    <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+                        <line x1="8" y1="2" x2="8" y2="18"></line>
+                        <line x1="16" y1="6" x2="16" y2="22"></line>
+                    </svg>
+                </span>
+                <span class="maps-fs-label" data-i18n="maps.local.tab_campaign">战役地图</span>
+            </button>
+            <button type="button" class="maps-fs-item" data-fs-kind="addon" role="menuitemradio" aria-checked="false">
+                <span class="maps-fs-icon" aria-hidden="true">
+                    <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line>
+                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                        <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                        <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                    </svg>
+                </span>
+                <span class="maps-fs-label" data-i18n="maps.local.tab_addon">附属资源包</span>
+            </button>
+        </div>
+
+        <div class="maps-fs-divider" role="separator"></div>
+
+        <div class="maps-fs-group" role="group" aria-label="排序依据">
+            <div class="maps-fs-heading" data-i18n="maps.filter.sort_by">排序依据</div>
+            <button type="button" class="maps-fs-item is-active" data-fs-sort="mtime" role="menuitemradio" aria-checked="true">
+                <span class="maps-fs-icon maps-fs-sort-arrow" aria-hidden="true"></span>
+                <span class="maps-fs-label" data-i18n="maps.filter.sort_mtime">修改时间</span>
+            </button>
+            <button type="button" class="maps-fs-item" data-fs-sort="size" role="menuitemradio" aria-checked="false">
+                <span class="maps-fs-icon maps-fs-sort-arrow" aria-hidden="true"></span>
+                <span class="maps-fs-label" data-i18n="maps.filter.sort_size">文件大小</span>
+            </button>
+            <button type="button" class="maps-fs-item" data-fs-sort="name" role="menuitemradio" aria-checked="false">
+                <span class="maps-fs-icon maps-fs-sort-arrow" aria-hidden="true"></span>
+                <span class="maps-fs-label" data-i18n="maps.filter.sort_name">名称</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 章节代码 +N 悬浮预览气泡（挂载于 body 层级，彻底避免表格横向滚动裁切） -->
+    <div id="chaptersHoverPopover" class="maps-chapters-popover" role="tooltip" hidden></div>
+
+</body>
+</html>

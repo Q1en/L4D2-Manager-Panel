@@ -79,13 +79,25 @@
 
 .nav-link:hover {
     color: var(--text-primary, #1E1E1E);
-    background-color: var(--bg-secondary, #F8F9FA);
+    background-color: var(--surface-hover, #F5F6F8);
+}
+
+.nav-link:active {
+    background-color: var(--surface-active, #EAECEF);
 }
 
 .nav-link.active {
-    color: var(--brand-accent, #007AFF);
-    background-color: var(--tag-bg-blue, #EBF5FF);
+    color: var(--text-selected, #0958D9);
+    background-color: var(--surface-selected, #F0F7FF);
     font-weight: 600;
+}
+
+.nav-link.active:hover {
+    background-color: var(--surface-selected-hover, #E0EEFF);
+}
+
+.nav-link.active:active {
+    background-color: var(--surface-selected-active, #CCE4FF);
 }
 
 .navbar-right {
@@ -195,7 +207,11 @@
 }
 
 .console-body .btn-secondary:hover {
-    background-color: var(--bg-secondary, #F8F9FA);
+    background-color: var(--surface-hover, #F5F6F8);
+}
+
+.console-body .btn-secondary:active {
+    background-color: var(--surface-active, #EAECEF);
 }
 
 /* Dashboard 卡片导航模式下，统一页头 .btn-secondary 与 .btn-logout-subtle 的高度、内边距与字号 */
@@ -212,14 +228,14 @@
 
 .page-header .btn.btn-secondary:hover,
 .console-body .page-header .btn.btn-secondary:hover {
-    background-color: var(--bg-secondary, #F8F9FA);
+    background-color: var(--surface-hover, #F5F6F8);
     border-color: #D1D5DB;
     color: var(--text-primary, #1E1E1E);
 }
 
 .page-header .btn.btn-secondary:active,
 .console-body .page-header .btn.btn-secondary:active {
-    background-color: #F0F2F5;
+    background-color: var(--surface-active, #EAECEF);
     border-color: #CBD5E1;
 }
 
@@ -232,7 +248,7 @@
 }
 
 .instance-switcher-header:hover {
-    background-color: var(--bg-secondary, #F8F9FA);
+    background-color: var(--surface-hover, #F5F6F8);
 }
 
 /* --- 顶部轻量级「设置」齿轮图标按钮 --- */
@@ -265,10 +281,15 @@
 
 /* 处于设置页时的高亮激活态 */
 .nav-settings-btn.is-active {
-    color: #0958D9;
+    color: var(--text-selected, #0958D9);
     border-color: #91CAFF;
-    background-color: #E6F4FF;
+    background-color: var(--surface-selected, #F0F7FF);
     box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.10);
+}
+
+.nav-settings-btn.is-active:hover,
+.nav-settings-btn.is-active:focus-visible {
+    background-color: var(--surface-selected-hover, #E0EEFF);
 }
 
 /* 原版页头内尺寸适配 */

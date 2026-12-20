@@ -218,6 +218,17 @@ function renderBreadcrumb(path, displayPath) {
     feather.replace();
 }
 
+function formatFileSizeDisplay(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s || s === '?' || s === '-') return s || '-';
+    const m = s.match(/^([0-9]+(?:\.[0-9]+)?)\s*([KMGTPE]?)(i?B?)?$/i);
+    if (!m) return s;
+    const num = m[1];
+    const prefix = (m[2] || '').toUpperCase();
+    if (!prefix) return `${num} B`;
+    return `${num} ${prefix}B`;
+}
+
 function renderFileList(files, path) {
     const container = document.getElementById('fileListContainer');
     if (!files || files.length === 0) {
@@ -262,7 +273,7 @@ function renderFileList(files, path) {
         tableHTML += `
             <tr class="file-row">
                 <td><div class="file-name-cell"><label class="checkbox-label file-selection" title="选择"><input type="checkbox" class="file-checkbox" onchange="toggleFileSelection(${index}, this.checked)"></label><a href="#" class="item-name" onclick="${itemClickAction}"><i data-feather="${icon}" class="icon"></i><span>${file.name}</span></a></div></td>
-                <td>${file.size}</td>
+                <td>${formatFileSizeDisplay(file.size)}</td>
                 <td>${file.mtime}</td>
                 <td class="actions">
                     ${isEditable ? `<button class="btn btn-secondary" onclick="openEditor('${safeFullPath}')" title="编辑"><i data-feather="edit"></i></button>` : ''}

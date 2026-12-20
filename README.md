@@ -4,13 +4,17 @@
 
 仪表盘界面截图：
 
-![仪表盘界面截图](https://github.com/user-attachments/assets/b899caa3-dd84-45f8-9e53-9a090c59d85b)
+![仪表盘界面截图](https://github.com/user-attachments/assets/2ec3a8d4-ffa1-4763-b8d6-34d8d96a6146)
 
 ## ✨ 功能特性
 
   - **仪表盘概览**: 实时查看服务器核心状态，包括服务器文件是否部署、插件平台是否安装、运行中的实例数量和已安装的插件总数。
   - **一键部署**: 通过网页按钮直接调用 SteamCMD 部署或更新求生之路2服务器，并提供实时的日志输出。
   - **实例管理**: 在网页上定义和管理多个服务器实例，可以独立启动或停止每个实例。
+  - **地图管理**:
+      - 自动扫描本地三方 `.vpk` 地图包并识别战役与章节信息，支持查看详情、占用空间、操作动态、重命名及批量删除（含分卷联动与空子目录清理）。
+      - 支持本地拖拽与分片上传（`.vpk` / `.zip` / `.rar` / `.7z`），支持断点续传与压缩包安全自动解压提取 `.vpk`。
+      - 支持 Steam 创意工坊（单物品/合集）与直链解析预览，提供后台下载任务队列（支持并发控制、取消、重试与清理）。
   - **插件管理系统**:
       - 自动检测可安装的插件。
       - 提供清晰的“可安装”和“已安装”插件列表。
@@ -97,9 +101,11 @@
 │   ├── pty_manager.py                  # 原生 PTY 实例进程管理器与内存流式日志缓冲
 │   ├── console_routes.py               # 实例控制台、玩家管理、地图切换与 SSE 实时流路由
 │   ├── l4d2_maps.py                    # 官方与三方 VPK 地图战役解析模块
+│   ├── map_manager.py                  # 三方地图管理、分片上传与工坊/直链下载任务管理器
+│   ├── maps_routes.py                  # 地图管理页面与 API 路由
 │   ├── settings_routes.py              # 面板设置路由
 │   ├── logger.py                       # 操作审计日志记录器
-│   ├── L4D2_Manager_API.sh             # 部署、插件、SourceMod 与文件管理脚本
+│   ├── L4D2_Manager_API.sh             # 部署、插件、SourceMod、地图解压/管理与文件管理脚本
 │   ├── requirements.txt                # Python 依赖
 │   ├── Available_Plugins/              # 存放可用插件
 │   ├── Installed_Receipts/             # 插件安装回执，请勿修改
@@ -110,6 +116,8 @@
 │   │   ├── custom_select.css           # 全站自定义下拉选择框组件样式表
 │   │   ├── custom_select.js            # 全站自定义下拉选择框组件脚本
 │   │   ├── i18n.js                     # 前端多语言国际化 (中/英) 脚本
+│   │   ├── maps.css                    # 地图管理页面样式表
+│   │   ├── maps.js                     # 地图管理前端逻辑脚本（上传、解析与任务队列）
 │   │   ├── navigation.css              # 双导航模式 (卡片 / 顶部导航栏) 样式表
 │   │   ├── navigation.js               # 导航模式切换与交互脚本
 │   │   ├── settings.css                # 系统设置页面样式表
@@ -125,6 +133,7 @@
 │       ├── files.html                  # 服务器文件管理页面
 │       ├── login.html                  # 登录页面
 │       ├── logs.html                   # 操作日志页面
+│       ├── maps.html                   # 地图管理页面
 │       ├── plugins.html                # 插件管理页面
 │       └── settings.html               # 系统设置页面
 ├── docker-compose.yml                  # Docker Compose 配置文件

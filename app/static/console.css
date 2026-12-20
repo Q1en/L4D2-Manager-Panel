@@ -21,6 +21,15 @@
     --tag-bg-gray: #F3F4F6;
     --tag-text-gray: #4B5563;
 
+    /* 交互悬停与选中色阶 (B-1) */
+    --surface-hover: #F5F6F8;
+    --surface-active: #EAECEF;
+    --surface-selected: #F0F7FF;
+    --surface-selected-hover: #E0EEFF;
+    --surface-selected-active: #CCE4FF;
+    --border-selected: rgba(0, 122, 255, 0.14);
+    --text-selected: #0958D9;
+
     --space-1: 4px;
     --space-2: 8px;
     --space-3: 12px;
@@ -124,13 +133,25 @@ body.console-body {
 
 .nav-link:hover {
     color: var(--text-primary);
-    background-color: var(--bg-secondary);
+    background-color: var(--surface-hover);
+}
+
+.nav-link:active {
+    background-color: var(--surface-active);
 }
 
 .nav-link.active {
-    color: var(--brand-accent);
-    background-color: var(--tag-bg-blue);
+    color: var(--text-selected);
+    background-color: var(--surface-selected);
     font-weight: 600;
+}
+
+.nav-link.active:hover {
+    background-color: var(--surface-selected-hover);
+}
+
+.nav-link.active:active {
+    background-color: var(--surface-selected-active);
 }
 
 .navbar-right {
@@ -381,12 +402,24 @@ body.console-body {
 }
 
 .instance-option-item:hover {
-    background-color: #F8F9FA;
+    background-color: var(--surface-hover);
+}
+
+.instance-option-item:active {
+    background-color: var(--surface-active);
 }
 
 .instance-option-item.is-selected {
-    background-color: #E6F4FF;
-    border-color: rgba(22, 119, 255, 0.18);
+    background-color: var(--surface-selected);
+    border-color: var(--border-selected);
+}
+
+.instance-option-item.is-selected:hover {
+    background-color: var(--surface-selected-hover);
+}
+
+.instance-option-item.is-selected:active {
+    background-color: var(--surface-selected-active);
 }
 
 .instance-option-main {
@@ -606,7 +639,7 @@ body.console-body {
 }
 
 .ctrl-btn:hover:not(:disabled) {
-    background-color: var(--bg-secondary);
+    background-color: var(--surface-hover);
     border-color: #CBD5E1;
     transform: translateY(-1px);
 }
@@ -998,25 +1031,84 @@ body.console-body {
     width: 30px;
     height: 30px;
     border-radius: 7px;
-    border: 1px solid var(--border-default);
-    background: var(--bg-primary);
+    border: none;
+    background: transparent;
     color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
-    transition: all 0.16s ease;
+    transition: background-color 0.14s ease, color 0.16s ease, box-shadow 0.14s ease;
 }
 .copy-icon-btn:hover {
-    color: var(--brand-accent);
-    border-color: var(--brand-accent);
-    background: var(--tag-bg-blue);
+    color: var(--text-primary);
+    background: rgba(15, 42, 86, 0.06);
 }
-.copy-icon-btn.copied {
-    color: var(--status-success);
-    border-color: var(--status-success);
-    background: var(--tag-bg-green);
+.copy-icon-btn:focus-visible {
+    color: var(--text-primary);
+    background: rgba(15, 42, 86, 0.06);
+    outline: none;
+    box-shadow: 0 0 0 2px #BFDBFE;
+}
+.copy-icon-btn.is-copied,
+.copy-icon-btn.is-copied:hover,
+.copy-icon-btn.is-copied:focus-visible {
+    background: transparent;
+    box-shadow: none;
+}
+
+/* 复制图标 <-> 无边框绿色对勾 进入与退出过渡动画（复用地图管理样式） */
+.maps-copy-morph {
+    position: relative;
+    width: 14px;
+    height: 14px;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+}
+
+.copy-icon-btn .maps-copy-morph {
+    width: 15px;
+    height: 15px;
+}
+
+.maps-copy-morph-icon {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    will-change: transform, opacity;
+    transition:
+        opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+        filter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.maps-copy-morph-icon--copy {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+}
+
+.maps-copy-morph-icon--check {
+    opacity: 0;
+    transform: scale(0.55);
+    filter: blur(1px);
+    color: #059669;
+}
+
+.is-copied .maps-copy-morph-icon--copy {
+    opacity: 0;
+    transform: scale(0.55);
+    filter: blur(1px);
+}
+
+.is-copied .maps-copy-morph-icon--check {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
 }
 
 /* 右侧卡片：Manage Instance 响应式网格 */
@@ -1221,8 +1313,11 @@ body.console-body {
     border-radius: 6px;
 }
 .console-modal-close:hover {
-    background: var(--bg-secondary);
+    background: var(--surface-hover);
     color: var(--text-primary);
+}
+.console-modal-close:active {
+    background: var(--surface-active);
 }
 
 .console-modal-body {
@@ -1458,9 +1553,13 @@ body.console-body {
 }
 
 .map-campaign-item.active {
-    background: var(--tag-bg-blue);
+    background: var(--surface-selected);
     border-color: var(--brand-accent);
     box-shadow: 0 1px 4px rgba(0, 122, 255, 0.08);
+}
+
+.map-campaign-item.active:hover {
+    background: var(--surface-selected-hover);
 }
 
 .map-campaign-main {
@@ -1574,9 +1673,13 @@ body.console-body {
 }
 
 .map-chapter-item.active {
-    background: var(--tag-bg-blue);
+    background: var(--surface-selected);
     border-color: var(--brand-accent);
     box-shadow: 0 1px 4px rgba(0, 122, 255, 0.1);
+}
+
+.map-chapter-item.active:hover {
+    background: var(--surface-selected-hover);
 }
 
 .map-chapter-left {

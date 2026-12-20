@@ -78,8 +78,12 @@
 }
 
 .settings-tab-btn:hover {
-    background-color: #F8F9FA;
+    background-color: var(--surface-hover, #F5F6F8);
     color: #111827;
+}
+
+.settings-tab-btn:active {
+    background-color: var(--surface-active, #EAECEF);
 }
 
 .settings-tab-btn:focus-visible {
@@ -89,10 +93,18 @@
 }
 
 .settings-tab-btn.is-active {
-    background-color: #E6F4FF;
-    border-color: rgba(22, 119, 255, 0.16);
-    color: #0958D9;
+    background-color: var(--surface-selected, #F0F7FF);
+    border-color: var(--border-selected, rgba(0, 122, 255, 0.14));
+    color: var(--text-selected, #0958D9);
     font-weight: 600;
+}
+
+.settings-tab-btn.is-active:hover {
+    background-color: var(--surface-selected-hover, #E0EEFF);
+}
+
+.settings-tab-btn.is-active:active {
+    background-color: var(--surface-selected-active, #CCE4FF);
 }
 
 .settings-tab-icon {
@@ -869,7 +881,11 @@
 
 .steam-pass-toggle:hover {
     color: #111827;
-    background: #F3F4F6;
+    background: var(--surface-hover, #F5F6F8);
+}
+
+.steam-pass-toggle:active {
+    background: var(--surface-active, #EAECEF);
 }
 
 .steam-account-note {

@@ -12,10 +12,12 @@ from console_routes import (
 )
 from pty_manager import pty_manager
 from settings_routes import settings_bp, build_deploy_env
+from maps_routes import maps_bp
 
 app = Flask(__name__)
 app.register_blueprint(console_bp)
 app.register_blueprint(settings_bp)
+app.register_blueprint(maps_bp)
 
 # --- 配置 ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))

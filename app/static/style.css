@@ -17,6 +17,15 @@
     --tag-bg-purple: #F3E8FF;
     --tag-text-purple: #5A298B;
 
+    /* 交互悬停与选中色阶 (B-1) */
+    --surface-hover: #F5F6F8;
+    --surface-active: #EAECEF;
+    --surface-selected: #F0F7FF;
+    --surface-selected-hover: #E0EEFF;
+    --surface-selected-active: #CCE4FF;
+    --border-selected: rgba(0, 122, 255, 0.14);
+    --text-selected: #0958D9;
+
     /* 间距规范 (8px 网格) */
     --space-1: 4px;
     --space-2: 8px;
@@ -123,8 +132,8 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     color: var(--text-primary);
     border-color: var(--border-default);
 }
-.btn-secondary:hover { background-color: var(--bg-secondary); }
-.btn-secondary:active { background-color: #F0F2F5; border-color: #D1D5DB; }
+.btn-secondary:hover { background-color: var(--surface-hover); }
+.btn-secondary:active { background-color: var(--surface-active); border-color: #D1D5DB; }
 
 .btn-danger {
     background-color: var(--status-danger);
@@ -235,7 +244,7 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     font-weight: 500;
 }
 .plugins-container .list-item { padding: var(--space-3); }
-.plugins-container .list-item:hover { background-color: var(--bg-secondary); }
+.plugins-container .list-item:hover { background-color: var(--surface-hover); }
 
 
 /* --- 6. 通用模态框 (Modal) --- */
@@ -344,7 +353,7 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     transition: background-color 0.2s ease;
 }
 .data-table tbody tr:last-child { border-bottom: none; }
-.data-table tbody tr:hover { background-color: var(--bg-secondary); }
+.data-table tbody tr:hover { background-color: var(--surface-hover); }
 
 /* 日志详情单元格样式 */
 .log-details {
@@ -465,7 +474,10 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     opacity: 1;
 }
 .file-manager .data-table tbody tr.is-selected {
-    background-color: var(--tag-bg-blue);
+    background-color: var(--surface-selected);
+}
+.file-manager .data-table tbody tr.is-selected:hover {
+    background-color: var(--surface-selected-hover);
 }
 .file-manager .data-table .item-name:hover span {
     color: var(--brand-accent);
@@ -602,8 +614,11 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     border-bottom: none;
 }
 .move-destination-item:hover:not(:disabled) {
-    background: var(--bg-secondary);
+    background: var(--surface-hover);
     color: var(--brand-accent);
+}
+.move-destination-item:active:not(:disabled) {
+    background: var(--surface-active);
 }
 .move-destination-item:disabled {
     color: #9CA3AF;
@@ -651,7 +666,8 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
     align-items: center;
     gap: var(--space-2);
 }
-.breadcrumb-dropdown-content a:hover {background-color: var(--bg-secondary)}
+.breadcrumb-dropdown-content a:hover { background-color: var(--surface-hover); }
+.breadcrumb-dropdown-content a:active { background-color: var(--surface-active); }
 .breadcrumb-dropdown:hover .breadcrumb-dropdown-content {
     display: block;
 }
@@ -702,8 +718,14 @@ small { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 .upload-options .btn + .btn {
     margin-top: 3px;
 }
-.upload-options .btn:hover {
-    background-color: #F3F6FA;
+.upload-options .btn:hover,
+.upload-options .btn:focus-visible {
+    background-color: var(--surface-hover);
+    color: #1E1E1E;
+    outline: none;
+}
+.upload-options .btn:active {
+    background-color: var(--surface-active);
 }
 
 /* --- 10. 仪表盘三层分区布局与组件规范 --- */
