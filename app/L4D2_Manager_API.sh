@@ -149,6 +149,7 @@ function Deploy-L4D2Server_NonInteractive() {
 }
 
 # 使用 SteamCMD 下载创意工坊物品（复用 Get-SteamCMD 自动安装与 Invoke-SteamCMD 流式清洗）
+# 策略: 优先匿名 (anonymous) 登录下载；若失败且已配置 STEAM_USER / STEAM_PASSWORD，则自动回退账户密码登录重试
 # 用法: Download-WorkshopItem <workshop_id> <work_dir> [output_file]
 function Download-WorkshopItem() {
     local workshop_id="$1"
@@ -172,28 +173,49 @@ function Download-WorkshopItem() {
         return 1
     fi
 
-    mkdir -p "$work_dir"
-    local rc=0
-    if [ -n "${STEAM_USER:-}" ] && [ -n "${STEAM_PASSWORD:-}" ]; then
-        echo "使用账户: $STEAM_USER 下载创意工坊物品 #$workshop_id ..."
-        Invoke-SteamCMD +force_install_dir "$work_dir" +login "$STEAM_USER" "$STEAM_PASSWORD" +workshop_download_item "$app_id" "$workshop_id" validate +quit
-        rc=$?
-    else
-        echo "使用匿名 (anonymous) 登录下载创意工坊物品 #$workshop_id ..."
-        Invoke-SteamCMD +force_install_dir "$work_dir" +login anonymous +workshop_download_item "$app_id" "$workshop_id" validate +quit
-        rc=$?
-    fi
-
     local content_dir="$work_dir/steamapps/workshop/content/$app_id/$workshop_id"
     local candidates=()
+    local rc=0
+
+    # 1. 优先尝试匿名 (anonymous) 登录下载
+    mkdir -p "$work_dir"
+    echo "使用匿名 (anonymous) 登录下载创意工坊物品 #$workshop_id ..."
+    Invoke-SteamCMD +force_install_dir "$work_dir" +login anonymous +workshop_download_item "$app_id" "$workshop_id" validate +quit
+    rc=$?
+
     if [ -d "$content_dir" ]; then
-        mapfile -d '' -t candidates < <(find -P "$content_dir" -type f -print0 2>/dev/null | LC_ALL=C sort -z)
+        mapfile -d '' -t candidates < <(find -P "$content_dir" -type f -size +0c -print0 2>/dev/null | LC_ALL=C sort -z)
     fi
 
+    # 2. 若匿名未获取到有效文件，且已配置有效 Steam 账户，则清理目录后回退为账户登录重试
     if [ "${#candidates[@]}" -eq 0 ]; then
-        rm -rf -- "$work_dir"
-        echo "SteamCMD 未能下载工坊物品 #$workshop_id 的有效文件 (退出码: $rc)。" >&2
-        return $((rc != 0 ? rc : 1))
+        local steam_user="${STEAM_USER:-}"
+        steam_user="${steam_user#"${steam_user%%[![:space:]]*}"}"
+        steam_user="${steam_user%"${steam_user##*[![:space:]]}"}"
+        local steam_password="${STEAM_PASSWORD:-}"
+
+        if [ -n "$steam_user" ] && [ "${steam_user,,}" != "anonymous" ] && [ -n "$steam_password" ]; then
+            echo "匿名下载工坊物品 #$workshop_id 失败 (退出码: $rc)，回退使用账户 $steam_user 重试..."
+            rm -rf -- "$work_dir"
+            mkdir -p "$work_dir"
+            Invoke-SteamCMD +force_install_dir "$work_dir" +login "$steam_user" "$steam_password" +workshop_download_item "$app_id" "$workshop_id" validate +quit
+            rc=$?
+
+            candidates=()
+            if [ -d "$content_dir" ]; then
+                mapfile -d '' -t candidates < <(find -P "$content_dir" -type f -size +0c -print0 2>/dev/null | LC_ALL=C sort -z)
+            fi
+
+            if [ "${#candidates[@]}" -eq 0 ]; then
+                rm -rf -- "$work_dir"
+                echo "匿名及账户 ($steam_user) 下载工坊物品 #$workshop_id 均失败 (退出码: $rc)。请检查账户密码、是否开启 Steam 令牌或是否拥有 L4D2。" >&2
+                return $((rc != 0 ? rc : 1))
+            fi
+        else
+            rm -rf -- "$work_dir"
+            echo "匿名下载工坊物品 #$workshop_id 失败 (退出码: $rc)，且未配置 Steam 账户。请在「系统设置 -> 部署与下载」中配置拥有 L4D2 的无令牌 Steam 账户后重试。" >&2
+            return $((rc != 0 ? rc : 1))
+        fi
     fi
 
     # 优先选取 .vpk 或魔数匹配的地图/压缩包文件（VPK / ZIP / RAR / 7z）

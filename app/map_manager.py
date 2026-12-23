@@ -2584,7 +2584,8 @@ class MapDownloadTaskManager:
                     os.remove(moved_tmp)
                 except OSError:
                     pass
-            tail_msg = ' '.join(output_tail[-5:])[:220]
+            tail_joined = ' '.join(output_tail[-5:])
+            tail_msg = tail_joined if len(tail_joined) <= 260 else ('...' + tail_joined[-257:])
             raise RuntimeError(f"SteamCMD 下载工坊物品 #{workshop_id} 失败 (退出码 {rc}): {tail_msg}")
 
         return moved_tmp

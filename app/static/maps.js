@@ -12,6 +12,8 @@
         trash: '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>',
         copy: '<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
         extLink: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>',
+        extLinkMenu: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>',
+        moreVertical: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.75"></circle><circle cx="12" cy="12" r="1.75"></circle><circle cx="12" cy="19" r="1.75"></circle></svg>',
         plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
         retry: '<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
         pause: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>',
@@ -186,6 +188,12 @@
     let popoverCloseTimer = null;
     let popoverAnchorEl = null;
 
+    // 表格操作列响应式折叠与行级「更多操作」浮层菜单状态
+    const COMPACT_ACTIONS_SPLIT_THRESHOLD = 1040;
+    let isActionsCompact = false;
+    let activeRowMenuRel = '';
+    let activeRowMenuTrigger = null;
+
     // 全屏拖拽计数器
     let globalDragDepth = 0;
 
@@ -195,6 +203,8 @@
 
         bindTopbarAndShortcuts();
         bindLocalMapsEvents();
+        bindRowActionMenuEvents();
+        initResponsiveActionsObserver();
         bindContextualToolbarEvents();
         bindInspectorEvents();
         bindAddMapModalEvents();
@@ -218,6 +228,7 @@
 
         syncTooltipsI18n();
         syncFilterSortPopoverUI();
+        syncActionsCompactMode();
         loadLocalMaps(false);
         loadDownloadTasks(true);
     });
@@ -241,6 +252,10 @@
             refreshTasksBtn.setAttribute('data-tooltip', label);
             refreshTasksBtn.setAttribute('aria-label', label);
         }
+        const rowMenu = document.getElementById('rowActionMenu');
+        if (rowMenu) {
+            rowMenu.setAttribute('aria-label', t('maps.row_menu.trigger'));
+        }
         updateFloatingCollapseBtnMeta();
     }
 
@@ -249,16 +264,19 @@
     function bindTopbarAndShortcuts() {
         document.getElementById('btnOpenAddMapModal').addEventListener('click', () => {
             closeFilterSortPopover();
+            closeRowActionMenu();
             openAddMapModal('upload');
         });
 
         document.getElementById('kpiQueueCard').addEventListener('click', () => {
             closeFilterSortPopover();
+            closeRowActionMenu();
             openQueueDrawer();
         });
 
         document.getElementById('btnReloadLocalMaps').addEventListener('click', () => {
             closeFilterSortPopover();
+            closeRowActionMenu();
             loadLocalMaps(true);
         });
 
@@ -279,6 +297,7 @@
             if (searchInput) {
                 e.preventDefault();
                 closeFilterSortPopover();
+                closeRowActionMenu();
                 searchInput.focus();
                 searchInput.select();
             }
@@ -392,29 +411,48 @@
         // 表格内点击事件委托
         const tableContainer = document.getElementById('localMapsTableContainer');
         tableContainer.addEventListener('click', (e) => {
+            const rowMenuTrigger = e.target.closest('[data-row-menu-trigger]');
+            if (rowMenuTrigger) {
+                e.stopPropagation();
+                const rel = rowMenuTrigger.dataset.rowMenuTrigger;
+                if (!rel) return;
+                if (activeRowMenuRel === rel && activeRowMenuTrigger === rowMenuTrigger) {
+                    closeRowActionMenu();
+                } else {
+                    openRowActionMenu(rowMenuTrigger, rel, e.detail === 0);
+                }
+                return;
+            }
             const openAddBtn = e.target.closest('[data-empty-add-map]');
             if (openAddBtn) {
+                closeRowActionMenu();
                 openAddMapModal('upload');
                 return;
             }
             const resetBtn = e.target.closest('[data-reset-filters]');
             if (resetBtn) {
+                closeRowActionMenu();
                 resetLibraryFilters();
                 return;
             }
             const copyWsBtn = e.target.closest('[data-copy-ws]');
             if (copyWsBtn) {
                 e.stopPropagation();
+                closeRowActionMenu();
                 copyText(copyWsBtn.dataset.copyWs);
                 return;
             }
             const copyChip = e.target.closest('[data-copy-bsp]');
             if (copyChip) {
+                e.stopPropagation();
+                closeRowActionMenu();
                 copyText(copyChip.dataset.copyBsp);
                 return;
             }
             const detailBtn = e.target.closest('[data-map-detail]');
             if (detailBtn) {
+                e.stopPropagation();
+                closeRowActionMenu();
                 hideChapterPopoverImmediate();
                 const rel = detailBtn.dataset.mapDetail;
                 if (rel) {
@@ -426,17 +464,22 @@
             }
             const renameBtn = e.target.closest('[data-map-rename]');
             if (renameBtn) {
+                e.stopPropagation();
+                closeRowActionMenu();
                 promptRenameMap(renameBtn.dataset.mapRename);
                 return;
             }
             const delBtn = e.target.closest('[data-map-delete]');
             if (delBtn) {
+                e.stopPropagation();
+                closeRowActionMenu();
                 confirmAndDeleteMaps([delBtn.dataset.mapDelete]);
                 return;
             }
 
             // 点击左侧复选框单元格空白热区：等价于切换该行复选框（标准多选）
             if (e.target.closest('td.maps-col-check') && !e.target.closest('input')) {
+                closeRowActionMenu();
                 const row = e.target.closest('tr[data-row-rel]');
                 if (row && row.dataset.rowRel) {
                     toggleSelectedId(row.dataset.rowRel);
@@ -447,6 +490,7 @@
             // 点击行空白区域（排除按钮、链接、复选框等可点击元素）：
             // 普通点击 -> 单选 [当前行ID]；Ctrl/Cmd+点击 -> 切换多选；Shift+点击 -> 区间连选
             if (!e.target.closest('input, button, a, label')) {
+                closeRowActionMenu();
                 const row = e.target.closest('tr[data-row-rel]');
                 if (row && row.dataset.rowRel) {
                     const rel = row.dataset.rowRel;
@@ -464,6 +508,7 @@
 
         // 表格内勾选事件委托
         tableContainer.addEventListener('change', (e) => {
+            closeRowActionMenu();
             if (e.target.id === 'selectAllVisibleMaps') {
                 toggleSelectAllVisible(e.target.checked);
                 return;
@@ -661,6 +706,7 @@
         const trigger = document.getElementById('btnFilterSortMenu');
         const popover = document.getElementById('filterSortPopover');
         if (!trigger || !popover) return;
+        closeRowActionMenu();
         hideChapterPopoverImmediate();
         syncFilterSortPopoverUI();
         popover.hidden = false;
@@ -1026,6 +1072,7 @@
         if (mobileCountText) mobileCountText.textContent = summaryStr;
 
         hideChapterPopoverImmediate();
+        closeRowActionMenu();
         updateContextualToolbar();
 
         if (!allLocalMaps.length) {
@@ -1065,6 +1112,10 @@
         const copyTipText = t('maps.local.click_copy_short');
         const copyWsTip = t('maps.local.copy_ws_id');
         const openWsTip = t('maps.local.open_ws_page');
+        const detailTip = t('maps.local.btn_detail');
+        const renameTip = t('maps.local.btn_rename');
+        const deleteTip = t('maps.local.btn_delete');
+        const moreActTip = t('maps.row_menu.trigger');
 
         const selectedSet = new Set(selectedIds);
         const rowsHtml = visible.map(item => {
@@ -1131,19 +1182,40 @@
                     <td class="maps-col-size maps-mono-num">${escapeHtml(displaySize)}</td>
                     <td class="maps-col-mtime maps-mono-num">${escapeHtml((item.mtime || '').slice(0, 16))}</td>
                     <td class="maps-col-actions">
-                        <div class="maps-row-actions">
-                            <button type="button" class="maps-row-act" data-map-detail="${escapeHtml(item.rel_path)}">
-                                ${ICONS.detail}
-                                <span>${escapeHtml(t('maps.local.btn_detail'))}</span>
-                            </button>
-                            <button type="button" class="maps-row-act" data-map-rename="${escapeHtml(item.rel_path)}">
-                                ${ICONS.rename}
-                                <span>${escapeHtml(t('maps.local.btn_rename'))}</span>
-                            </button>
-                            <button type="button" class="maps-row-act maps-row-act--danger" data-map-delete="${escapeHtml(item.rel_path)}">
-                                ${ICONS.trash}
-                                <span>${escapeHtml(t('maps.local.btn_delete'))}</span>
-                            </button>
+                        <div class="maps-actions-cell">
+                            <div class="maps-row-actions">
+                                <button
+                                    type="button"
+                                    class="maps-row-act"
+                                    data-map-detail="${escapeHtml(item.rel_path)}"
+                                    aria-label="${escapeHtml(detailTip)}"
+                                    title="${escapeHtml(detailTip)}"
+                                >${ICONS.detail}</button>
+                                <button
+                                    type="button"
+                                    class="maps-row-act"
+                                    data-map-rename="${escapeHtml(item.rel_path)}"
+                                    aria-label="${escapeHtml(renameTip)}"
+                                    title="${escapeHtml(renameTip)}"
+                                >${ICONS.rename}</button>
+                                <button
+                                    type="button"
+                                    class="maps-row-act maps-row-act--danger"
+                                    data-map-delete="${escapeHtml(item.rel_path)}"
+                                    aria-label="${escapeHtml(deleteTip)}"
+                                    title="${escapeHtml(deleteTip)}"
+                                >${ICONS.trash}</button>
+                            </div>
+                            <button
+                                type="button"
+                                class="maps-row-more-btn"
+                                data-row-menu-trigger="${escapeHtml(item.rel_path)}"
+                                aria-haspopup="menu"
+                                aria-expanded="false"
+                                aria-controls="rowActionMenu"
+                                aria-label="${escapeHtml(moreActTip)}"
+                                title="${escapeHtml(moreActTip)}"
+                            >${ICONS.moreVertical}</button>
                         </div>
                     </td>
                 </tr>
@@ -1170,6 +1242,234 @@
         syncSelectAllCheckboxes();
     }
 
+    // ==================== 4.5 响应式操作列折叠与行级「更多操作」浮层菜单 ====================
+
+    function initResponsiveActionsObserver() {
+        const split = document.getElementById('mapsWorkspaceSplit');
+        if (split && typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(() => {
+                syncActionsCompactMode();
+            });
+            ro.observe(split);
+        }
+        window.addEventListener('resize', () => {
+            syncActionsCompactMode();
+        });
+    }
+
+    function syncActionsCompactMode() {
+        const split = document.getElementById('mapsWorkspaceSplit');
+        if (!split) return;
+        const splitWidth = split.clientWidth || 0;
+        const isNarrow = splitWidth > 0
+            ? splitWidth < COMPACT_ACTIONS_SPLIT_THRESHOLD
+            : window.innerWidth < 1100;
+        const nextCompact = Boolean(isDetailOpen || isNarrow);
+        if (isActionsCompact !== nextCompact) {
+            closeRowActionMenu();
+        }
+        isActionsCompact = nextCompact;
+        split.classList.toggle('is-actions-compact', nextCompact);
+    }
+
+    function bindRowActionMenuEvents() {
+        const menu = document.getElementById('rowActionMenu');
+        if (!menu) return;
+
+        // 严格阻止菜单内所有点击事件冒泡（含选项、禁用项、分割线与留白）
+        menu.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const actBtn = e.target.closest('[data-row-menu-act]');
+            if (!actBtn || actBtn.disabled) return;
+
+            const act = actBtn.dataset.rowMenuAct;
+            const rel = activeRowMenuRel;
+            const item = rel ? allLocalMaps.find(m => m.rel_path === rel) || null : null;
+            closeRowActionMenu();
+            if (!rel || !item) return;
+
+            if (act === 'detail') {
+                hideChapterPopoverImmediate();
+                selectedIds = [rel];
+                lastSelectionAnchorId = rel;
+                setDetailOpen(true);
+            } else if (act === 'copy_ws') {
+                if (item.workshop_id) {
+                    copyText(item.workshop_id);
+                }
+            } else if (act === 'open_ws') {
+                if (item.workshop_id) {
+                    window.open(
+                        `https://steamcommunity.com/sharedfiles/filedetails/?id=${encodeURIComponent(item.workshop_id)}`,
+                        '_blank',
+                        'noopener,noreferrer'
+                    );
+                }
+            } else if (act === 'rename') {
+                promptRenameMap(rel);
+            } else if (act === 'delete') {
+                confirmAndDeleteMaps([rel]);
+            }
+        });
+
+        // 菜单内键盘方向键导航与 Tab 关闭
+        menu.addEventListener('keydown', (e) => {
+            if (!activeRowMenuRel) return;
+            const items = Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+            if (!items.length) return;
+            const idx = items.indexOf(document.activeElement);
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                items[(idx + 1 + items.length) % items.length].focus();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                items[(idx - 1 + items.length) % items.length].focus();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                items[0].focus();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                items[items.length - 1].focus();
+            } else if (e.key === 'Tab') {
+                closeRowActionMenu();
+            }
+        });
+
+        // 点击页面空白处自动关闭
+        document.addEventListener('click', (e) => {
+            if (!activeRowMenuRel) return;
+            if (menu.contains(e.target)) return;
+            if (activeRowMenuTrigger && activeRowMenuTrigger.contains(e.target)) return;
+            closeRowActionMenu();
+        });
+
+        // 表格或页面任意滚动时自动关闭（忽略菜单自身内部滚动）
+        window.addEventListener('scroll', (e) => {
+            if (!activeRowMenuRel) return;
+            if (menu.contains(e.target)) return;
+            closeRowActionMenu();
+        }, true);
+
+        // 窗口尺寸变化时自动关闭，避免锚点错位
+        window.addEventListener('resize', () => {
+            if (activeRowMenuRel) closeRowActionMenu();
+        });
+    }
+
+    function openRowActionMenu(triggerEl, relPath, focusFirst = false) {
+        const menu = document.getElementById('rowActionMenu');
+        const item = allLocalMaps.find(m => m.rel_path === relPath);
+        if (!menu || !triggerEl || !item) return;
+
+        closeRowActionMenu();
+        closeFilterSortPopover();
+        hideChapterPopoverImmediate();
+
+        const hasWs = Boolean(item.workshop_id);
+        const noWsTip = t('maps.cmd.no_ws_id');
+        const copyWsTitle = hasWs ? `#${item.workshop_id}` : noWsTip;
+        const openWsTitle = hasWs ? t('maps.local.open_ws_page') : noWsTip;
+
+        menu.setAttribute('aria-label', t('maps.row_menu.trigger'));
+        menu.innerHTML = `
+            <button type="button" class="maps-row-menu-item" role="menuitem" data-row-menu-act="detail">
+                <span class="maps-row-menu-icon">${ICONS.detail}</span>
+                <span class="maps-row-menu-label">${escapeHtml(t('maps.row_menu.view_detail'))}</span>
+            </button>
+            <button type="button" class="maps-row-menu-item" role="menuitem" data-row-menu-act="copy_ws" ${hasWs ? '' : 'disabled aria-disabled="true"'} title="${escapeHtml(copyWsTitle)}">
+                <span class="maps-row-menu-icon">${ICONS.copy}</span>
+                <span class="maps-row-menu-label">${escapeHtml(t('maps.cmd.copy_ws_id'))}</span>
+            </button>
+            <button type="button" class="maps-row-menu-item" role="menuitem" data-row-menu-act="open_ws" ${hasWs ? '' : 'disabled aria-disabled="true"'} title="${escapeHtml(openWsTitle)}">
+                <span class="maps-row-menu-icon">${ICONS.extLinkMenu}</span>
+                <span class="maps-row-menu-label">${escapeHtml(t('maps.cmd.open_ws'))}</span>
+            </button>
+            <button type="button" class="maps-row-menu-item" role="menuitem" data-row-menu-act="rename">
+                <span class="maps-row-menu-icon">${ICONS.rename}</span>
+                <span class="maps-row-menu-label">${escapeHtml(t('maps.local.btn_rename'))}</span>
+            </button>
+            <div class="maps-row-menu-divider" role="separator"></div>
+            <button type="button" class="maps-row-menu-item maps-row-menu-item--danger" role="menuitem" data-row-menu-act="delete">
+                <span class="maps-row-menu-icon">${ICONS.trash}</span>
+                <span class="maps-row-menu-label">${escapeHtml(t('maps.local.btn_delete'))}</span>
+            </button>
+        `;
+
+        activeRowMenuRel = relPath;
+        activeRowMenuTrigger = triggerEl;
+        triggerEl.classList.add('is-open');
+        triggerEl.setAttribute('aria-expanded', 'true');
+        const hostRow = triggerEl.closest('tr[data-row-rel]');
+        if (hostRow) hostRow.classList.add('is-menu-open');
+
+        menu.classList.remove('is-open');
+        menu.hidden = false;
+        positionRowActionMenu(triggerEl, menu);
+        void menu.offsetWidth;
+        menu.classList.add('is-open');
+
+        if (focusFirst) {
+            const firstEnabled = menu.querySelector('[role="menuitem"]:not(:disabled)');
+            if (firstEnabled) firstEnabled.focus();
+        }
+    }
+
+    function positionRowActionMenu(triggerEl, menuEl) {
+        if (!triggerEl || !menuEl) return;
+        const rect = triggerEl.getBoundingClientRect();
+        const menuW = menuEl.offsetWidth || 184;
+        const menuH = menuEl.offsetHeight || 208;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const gap = 6;
+        const margin = 10;
+
+        // 水平方向：右边缘对齐触发按钮右边缘，向左下方展开
+        let left = rect.right - menuW;
+        if (left < margin) left = margin;
+        if (left + menuW > vw - margin) {
+            left = Math.max(margin, vw - margin - menuW);
+        }
+
+        // 垂直方向：默认向下弹出；靠近视口底部空间不足时自动翻转为向上弹出
+        const spaceBelow = vh - rect.bottom - margin;
+        const spaceAbove = rect.top - margin;
+        let top = rect.bottom + gap;
+        let placement = 'bottom';
+
+        if (rect.bottom + gap + menuH > vh - margin) {
+            if (rect.top - gap - menuH >= margin || spaceAbove > spaceBelow) {
+                top = Math.max(margin, rect.top - gap - menuH);
+                placement = 'top';
+            } else {
+                top = Math.max(margin, vh - margin - menuH);
+                placement = 'bottom';
+            }
+        }
+
+        menuEl.dataset.placement = placement;
+        menuEl.style.top = `${Math.round(top)}px`;
+        menuEl.style.left = `${Math.round(left)}px`;
+    }
+
+    function closeRowActionMenu() {
+        const menu = document.getElementById('rowActionMenu');
+        if (activeRowMenuTrigger) {
+            activeRowMenuTrigger.classList.remove('is-open');
+            activeRowMenuTrigger.setAttribute('aria-expanded', 'false');
+            const hostRow = activeRowMenuTrigger.closest('tr[data-row-rel]');
+            if (hostRow) hostRow.classList.remove('is-menu-open');
+        }
+        activeRowMenuRel = '';
+        activeRowMenuTrigger = null;
+        if (menu) {
+            menu.classList.remove('is-open');
+            menu.hidden = true;
+            menu.removeAttribute('data-placement');
+        }
+    }
+
     // ==================== 5. 章节代码 +N 悬浮预览气泡 ====================
 
     function bindChapterPopoverEvents() {
@@ -1178,6 +1478,7 @@
         if (!container || !popover) return;
 
         container.addEventListener('mouseover', (e) => {
+            if (activeRowMenuRel || isFilterSortOpen) return;
             const trigger = e.target.closest('[data-chapters-preview]');
             if (!trigger) return;
             if (popoverCloseTimer) {
@@ -1401,6 +1702,7 @@
 
     function setDetailOpen(open) {
         isDetailOpen = Boolean(open);
+        closeRowActionMenu();
         const pane = document.getElementById('mapInspectorPane');
         const split = document.getElementById('mapsWorkspaceSplit');
         const backdrop = document.getElementById('inspectorBackdrop');
@@ -1414,6 +1716,7 @@
         if (backdrop) {
             backdrop.hidden = !isDetailOpen;
         }
+        syncActionsCompactMode();
         syncSelectionUI();
     }
 
@@ -1968,6 +2271,7 @@
     }
 
     function openAddMapModal(tab = 'upload') {
+        closeRowActionMenu();
         switchAddMapTab(tab);
         document.getElementById('addMapModal').hidden = false;
         if (tab === 'download') {
@@ -3087,6 +3391,7 @@
     // ==================== 10. 弹窗与右侧抽屉开关控制 ====================
 
     function openQueueDrawer() {
+        closeRowActionMenu();
         isQueueDrawerOpen = true;
         const backdrop = document.getElementById('taskQueueDrawerBackdrop');
         if (backdrop) backdrop.hidden = false;
@@ -3131,6 +3436,15 @@
         document.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape') return;
             hideChapterPopoverImmediate();
+
+            if (activeRowMenuRel) {
+                const triggerToFocus = activeRowMenuTrigger;
+                closeRowActionMenu();
+                if (triggerToFocus && triggerToFocus.isConnected && isActionsCompact) {
+                    triggerToFocus.focus();
+                }
+                return;
+            }
 
             if (isFilterSortOpen) {
                 closeFilterSortPopover();
