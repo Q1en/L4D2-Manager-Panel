@@ -107,21 +107,6 @@ document.addEventListener('DOMContentLoaded', () => {
         normalizeLimitValue();
         loadLogs();
     });
-    document.querySelectorAll('.l4d2-number-step').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const step = Number(limitInput.step) || 10;
-            const min = Number(limitInput.min) || 10;
-            const max = Number(limitInput.max) || 1000;
-            const current = normalizeLimitValue();
-            const delta = btn.dataset.step === 'up' ? step : -step;
-            const next = Math.min(max, Math.max(min, current + delta));
-            if (next !== current) {
-                limitInput.value = String(next);
-                limitInput.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-            limitInput.focus();
-        });
-    });
 });
 
 async function loadLogs() {
@@ -151,6 +136,13 @@ async function loadLogs() {
     }
 }
 
+function formatTimestamp(ts) {
+    if (!ts) return 'N/A';
+    const dt = new Date(ts);
+    if (Number.isNaN(dt.getTime())) return String(ts);
+    return dt.toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-');
+}
+
 function displayLogs(logs) {
     const container = document.getElementById('logsContainer');
     if (logs.length === 0) {
@@ -159,7 +151,7 @@ function displayLogs(logs) {
     }
 
     let tableHTML = `
-        <table class="data-table">
+        <table class="data-table logs-table">
             <thead>
                 <tr>
                     <th>时间</th>
@@ -172,22 +164,24 @@ function displayLogs(logs) {
             <tbody>
     `;
 
-    logs.forEach(log => {
-        const timestamp = new Date(log.timestamp).toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-');
-        const statusClass = log.status;
+    logs.forEach((log, idx) => {
+        const timestamp = formatTimestamp(log.timestamp);
+        const statusClass = escapeHtml(String(log.status || ''));
         const userInfo = (log.user_info && log.user_info.ip_address) ? log.user_info.ip_address : 'N/A';
-        const fullDetails = JSON.stringify(log.details, null, 2);
-        const errorMessage = log.error_message ? `<br><strong style="color: var(--status-danger);">错误:</strong> ${escapeHtml(log.error_message)}` : '';
+        const summaryHtml = escapeHtml(formatDetails(log.details));
+        const errorHtml = log.error_message
+            ? `<div class="log-details-error"><strong>错误:</strong> ${escapeHtml(String(log.error_message))}</div>`
+            : '';
 
         tableHTML += `
             <tr>
-                <td style="white-space: nowrap;">${timestamp}</td>
-                <td>${getActionDisplayName(log.action)}</td>
-                <td><span class="status-badge ${statusClass}">${log.status}</span></td>
-                <td>${userInfo}</td>
-                <td class="log-details" title="点击查看详情" onclick="showFullLogDetails(this)">
-                    ${formatDetails(log.details)}${errorMessage}
-                    <pre style="display: none;">${escapeHtml(fullDetails)}</pre>
+                <td>${escapeHtml(timestamp)}</td>
+                <td>${escapeHtml(getActionDisplayName(log.action))}</td>
+                <td><span class="status-badge ${statusClass}">${statusClass}</span></td>
+                <td title="${escapeHtml(userInfo)}">${escapeHtml(userInfo)}</td>
+                <td class="log-details" title="点击查看完整日志详情" onclick="showFullLogDetails(${idx})">
+                    <div class="log-details-summary">${summaryHtml}</div>
+                    ${errorHtml}
                 </td>
             </tr>
         `;
@@ -202,25 +196,38 @@ function getActionDisplayName(action) {
         'login_attempt': '登录尝试', 'logout': '登出', 'api_call': 'API 调用',
         'script_execution': '脚本执行', 'clear_logs': '清空日志'
     };
-    return actionNames[action] || action;
+    return actionNames[action] || String(action || '未知');
 }
 
 function formatDetails(details) {
     if (!details) return 'N/A';
     if (details.endpoint) {
-        return `API: ${details.method} ${details.endpoint}`;
+        let base = `API: ${details.method || ''} ${details.endpoint}`.trim();
+        const params = details.params && typeof details.params === 'object' ? details.params : null;
+        if (params) {
+            const highlights = [];
+            for (const key of ['action', 'operation', 'command', 'map', 'path', 'source_path', 'new_name', 'filename', 'steam_id']) {
+                if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
+                    highlights.push(`${key}=${params[key]}`);
+                }
+            }
+            if (highlights.length) {
+                base += ` (${highlights.join(', ')})`;
+            }
+        }
+        return base;
     }
-    if (details.script_args) {
+    if (Array.isArray(details.script_args)) {
         return `脚本: ${details.script_args.join(' ')}`;
     }
     if (details.username) {
         return `用户: ${details.username}`;
     }
     if (details.message) {
-        return details.message;
+        return String(details.message);
     }
     const summary = JSON.stringify(details);
-    return summary.length > 80 ? summary.substring(0, 80) + '...' : summary;
+    return summary.length > 120 ? summary.substring(0, 120) + '...' : summary;
 }
 
 function escapeHtml(unsafe) {
@@ -233,11 +240,44 @@ function escapeHtml(unsafe) {
          .replace(/'/g, "&#039;");
 }
 
-function showFullLogDetails(element) {
-    const details = element.querySelector('pre').innerHTML;
+function showFullLogDetails(index) {
+    const log = currentLogs[index];
+    if (!log) return;
+
+    const timestamp = formatTimestamp(log.timestamp);
+    const actionText = `${getActionDisplayName(log.action)} (${log.action || 'unknown'})`;
+    const statusText = String(log.status || 'unknown');
+    const ipAddress = (log.user_info && log.user_info.ip_address) ? String(log.user_info.ip_address) : 'N/A';
+    const userAgent = (log.user_info && log.user_info.user_agent) ? String(log.user_info.user_agent) : 'N/A';
+    const fullDetails = JSON.stringify(log.details ?? {}, null, 2);
+
+    const errorBlock = log.error_message
+        ? `<div class="log-modal-error"><strong>错误信息：</strong>\n${escapeHtml(String(log.error_message))}</div>`
+        : '';
+
+    const modalHtml = `
+        <div class="log-modal-body">
+            <div class="log-modal-meta">
+                <span class="log-modal-meta-label">时间</span>
+                <span class="log-modal-meta-value">${escapeHtml(timestamp)}</span>
+                <span class="log-modal-meta-label">操作类型</span>
+                <span class="log-modal-meta-value">${escapeHtml(actionText)}</span>
+                <span class="log-modal-meta-label">状态</span>
+                <span class="log-modal-meta-value"><span class="status-badge ${escapeHtml(statusText)}">${escapeHtml(statusText)}</span></span>
+                <span class="log-modal-meta-label">IP 地址</span>
+                <span class="log-modal-meta-value">${escapeHtml(ipAddress)}</span>
+                <span class="log-modal-meta-label">User-Agent</span>
+                <span class="log-modal-meta-value">${escapeHtml(userAgent)}</span>
+            </div>
+            ${errorBlock}
+            <pre class="log-modal-pre">${escapeHtml(fullDetails)}</pre>
+        </div>
+    `;
+
     Swal.fire({
         title: '日志详情',
-        html: `<pre style="text-align: left; white-space: pre-wrap; word-break: break-all;">${details}</pre>`,
+        width: 'min(760px, 92vw)',
+        html: modalHtml,
         confirmButtonText: '关闭'
     });
 }

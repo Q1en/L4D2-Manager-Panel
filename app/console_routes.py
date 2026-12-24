@@ -1233,7 +1233,6 @@ def console_page(instance_key=None):
 @_console_login_required
 def api_console_instances():
     if request.method == 'GET':
-        logger.log_api_call('/api/console/instances', 'GET')
         with _STATE_LOCK:
             state = _load_state()
             _sync_with_real_server(state, query_live=True)

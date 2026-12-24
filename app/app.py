@@ -30,9 +30,8 @@ PLUGIN_SOURCE_DIR = os.path.join(BASE_DIR, 'Available_Plugins')
 INSTALLER_DIR = os.path.join(BASE_DIR, 'SourceMod_Installers')
 
 # --- 辅助函数：运行脚本 ---
-def run_script(args, payload_stdin=None, extra_env=None):
+def run_script(args, payload_stdin=None, extra_env=None, log_execution=True):
     command = ['bash', SCRIPT_PATH] + args
-    logger.log_script_execution(args, True, f"Executing command: {' '.join(command)}")
 
     try:
         if not os.path.exists(SCRIPT_PATH):
@@ -58,7 +57,8 @@ def run_script(args, payload_stdin=None, extra_env=None):
             logger.log_script_execution(args, False, error_message=error_message)
             return {"success": False, "message": error_message.strip()}
 
-        logger.log_script_execution(args, True, result.stdout)
+        if log_execution:
+            logger.log_script_execution(args, True, result.stdout)
         return {"success": True, "output": result.stdout.strip()}
 
     except (subprocess.CalledProcessError, FileNotFoundError, Exception) as e:
@@ -124,35 +124,37 @@ def files_page():
 @app.route('/api/status', methods=['GET'])
 @login_required
 def api_get_status():
-    logger.log_api_call('/api/status', 'GET')
-    result = run_script(['get_status'])
+    result = run_script(['get_status'], log_execution=False)
     if not result['success']:
+        logger.log_api_call('/api/status', 'GET', {}, 'failed', result['message'])
         return jsonify({"success": False, "error": result['message']}), 500
     try:
         return jsonify(json.loads(result['output']))
     except json.JSONDecodeError:
+        logger.log_api_call('/api/status', 'GET', {}, 'failed', '无法解析脚本状态输出')
         return jsonify({"success": False, "error": "无法解析脚本状态输出"}), 500
 
 @app.route('/api/instances', methods=['GET'])
 @login_required
 def api_get_instances():
-    logger.log_api_call('/api/instances', 'GET')
     try:
         return jsonify(get_legacy_instances_dict())
     except Exception as e:
+        logger.log_api_call('/api/instances', 'GET', {}, 'failed', str(e))
         return jsonify({"success": False, "error": f"获取实例列表失败: {e}"}), 500
 
 @app.route('/api/plugins', methods=['GET'])
 @login_required
 def api_get_plugins():
-    logger.log_api_call('/api/plugins', 'GET')
-    result = run_script(['get_plugins'])
+    result = run_script(['get_plugins'], log_execution=False)
     if not result['success']:
+        logger.log_api_call('/api/plugins', 'GET', {}, 'failed', result['message'])
         return jsonify({"success": False, "error": result['message']}), 500
     try:
         plugins_data = json.loads(result['output'])
         return jsonify(plugins_data)
     except json.JSONDecodeError:
+        logger.log_api_call('/api/plugins', 'GET', {}, 'failed', '无法解析插件列表')
         return jsonify({"success": False, "error": "无法解析插件列表"}), 500
 
 
@@ -446,7 +448,6 @@ def api_get_logs():
         limit = int(request.args.get('limit', 100))
         action_filter = request.args.get('action')
         logs = logger.get_logs(limit=limit, action_filter=action_filter)
-        logger.log_api_call('/api/logs', 'GET', {'limit': limit, 'action_filter': action_filter})
         return jsonify({"success": True, "logs": logs, "total": len(logs)})
     except Exception as e:
         error_message = f"获取日志失败: {str(e)}"
