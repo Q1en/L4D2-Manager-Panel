@@ -4,22 +4,10 @@ import os
 import re
 import threading
 import uuid
-from functools import wraps
+from typing import Dict, Optional, Tuple
 from urllib.parse import urlparse
-from flask import Blueprint, jsonify, redirect, render_template, request, session
 
-try:
-    from logger import logger
-except ImportError:
-    class _FallbackLogger:
-        def log_api_call(self, *args, **kwargs):
-            pass
-
-    logger = _FallbackLogger()
-
-settings_bp = Blueprint('settings', __name__)
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGS_DIR = os.path.join(BASE_DIR, 'logs')
 SETTINGS_FILE_PATH = os.path.join(LOGS_DIR, 'panel_settings.json')
 
@@ -62,7 +50,7 @@ DEFAULT_STEAMCMD_SOURCES = [
 _BUILTIN_SOURCE_MAP = {item['id']: item for item in DEFAULT_STEAMCMD_SOURCES}
 
 
-def _default_deploy_settings() -> dict:
+def default_deploy_settings() -> dict:
     return {
         'deploy_mode': DEFAULT_DEPLOY_MODE,
         'steamcmd_sources': copy.deepcopy(DEFAULT_STEAMCMD_SOURCES),
@@ -73,14 +61,14 @@ def _default_deploy_settings() -> dict:
     }
 
 
-def _public_default_deploy_settings() -> dict:
+def public_default_deploy_settings() -> dict:
     return {
         'deploy_mode': DEFAULT_DEPLOY_MODE,
         'steamcmd_sources': copy.deepcopy(DEFAULT_STEAMCMD_SOURCES),
     }
 
 
-def _normalize_steam_account(raw_account, existing_account=None, strict: bool = False) -> tuple:
+def normalize_steam_account(raw_account, existing_account=None, strict: bool = False) -> tuple:
     empty = {'username': '', 'password': ''}
     if not isinstance(raw_account, dict):
         if strict:
@@ -135,7 +123,7 @@ def _normalize_steam_account(raw_account, existing_account=None, strict: bool = 
     return {'username': username, 'password': password}, None
 
 
-def _public_steam_account(account: dict) -> dict:
+def public_steam_account(account: dict) -> dict:
     username = str((account or {}).get('username') or '').strip()
     has_password = bool(str((account or {}).get('password') or ''))
     configured = bool(username and has_password)
@@ -146,7 +134,7 @@ def _public_steam_account(account: dict) -> dict:
     }
 
 
-def _validate_source_url(raw_url) -> tuple:
+def validate_source_url(raw_url) -> tuple:
     if not isinstance(raw_url, str):
         return None, '下载地址必须为字符串'
     url = raw_url.strip()
@@ -162,7 +150,7 @@ def _validate_source_url(raw_url) -> tuple:
     return url, None
 
 
-def _normalize_sources_list(raw_sources, strict: bool = False) -> tuple:
+def normalize_sources_list(raw_sources, strict: bool = False) -> tuple:
     if not isinstance(raw_sources, list):
         if strict:
             return None, '下载源列表格式无效'
@@ -205,7 +193,7 @@ def _normalize_sources_list(raw_sources, strict: bool = False) -> tuple:
                 return None, f'第 {idx + 1} 个下载源名称不能超过 {MAX_NAME_LENGTH} 个字符'
             raw_name = raw_name[:MAX_NAME_LENGTH]
 
-        url, url_err = _validate_source_url(entry.get('url'))
+        url, url_err = validate_source_url(entry.get('url'))
         if url_err:
             if strict:
                 return None, f'下载源「{raw_name}」无效：{url_err}'
@@ -236,12 +224,24 @@ def _normalize_sources_list(raw_sources, strict: bool = False) -> tuple:
     return normalized, None
 
 
-def _load_settings_unlocked() -> dict:
-    defaults = _default_deploy_settings()
-    if not os.path.exists(SETTINGS_FILE_PATH):
+def _resolve_paths(
+    logs_dir: Optional[str] = None,
+    settings_file_path: Optional[str] = None,
+) -> Tuple[str, str]:
+    target_logs = logs_dir or LOGS_DIR
+    target_file = settings_file_path or SETTINGS_FILE_PATH
+    return target_logs, target_file
+
+
+def load_settings_unlocked(
+    settings_file_path: Optional[str] = None,
+) -> dict:
+    _, target_file = _resolve_paths(settings_file_path=settings_file_path)
+    defaults = default_deploy_settings()
+    if not os.path.exists(target_file):
         return defaults
     try:
-        with open(SETTINGS_FILE_PATH, 'r', encoding='utf-8') as f:
+        with open(target_file, 'r', encoding='utf-8') as f:
             data = json.load(f)
     except (json.JSONDecodeError, OSError):
         return defaults
@@ -253,8 +253,8 @@ def _load_settings_unlocked() -> dict:
     if deploy_mode not in VALID_DEPLOY_MODES:
         deploy_mode = DEFAULT_DEPLOY_MODE
 
-    sources, _ = _normalize_sources_list(data.get('steamcmd_sources'), strict=False)
-    steam_account, _ = _normalize_steam_account(data.get('steam_account'), strict=False)
+    sources, _ = normalize_sources_list(data.get('steamcmd_sources'), strict=False)
+    steam_account, _ = normalize_steam_account(data.get('steam_account'), strict=False)
     return {
         'deploy_mode': deploy_mode,
         'steamcmd_sources': sources,
@@ -262,9 +262,14 @@ def _load_settings_unlocked() -> dict:
     }
 
 
-def _save_settings_unlocked(settings: dict) -> None:
-    os.makedirs(LOGS_DIR, exist_ok=True)
-    tmp_path = f'{SETTINGS_FILE_PATH}.tmp.{os.getpid()}.{threading.get_ident()}'
+def save_settings_unlocked(
+    settings: dict,
+    logs_dir: Optional[str] = None,
+    settings_file_path: Optional[str] = None,
+) -> None:
+    target_logs, target_file = _resolve_paths(logs_dir=logs_dir, settings_file_path=settings_file_path)
+    os.makedirs(target_logs, exist_ok=True)
+    tmp_path = f'{target_file}.tmp.{os.getpid()}.{threading.get_ident()}'
     try:
         with open(tmp_path, 'w', encoding='utf-8') as f:
             json.dump(settings, f, ensure_ascii=False, indent=2)
@@ -272,7 +277,7 @@ def _save_settings_unlocked(settings: dict) -> None:
             os.chmod(tmp_path, 0o600)
         except OSError:
             pass
-        os.replace(tmp_path, SETTINGS_FILE_PATH)
+        os.replace(tmp_path, target_file)
     except OSError:
         try:
             if os.path.exists(tmp_path):
@@ -282,13 +287,13 @@ def _save_settings_unlocked(settings: dict) -> None:
         raise
 
 
-def get_deploy_settings() -> dict:
+def get_deploy_settings(settings_file_path: Optional[str] = None) -> dict:
     with _SETTINGS_LOCK:
-        return copy.deepcopy(_load_settings_unlocked())
+        return copy.deepcopy(load_settings_unlocked(settings_file_path=settings_file_path))
 
 
-def build_deploy_env() -> dict:
-    settings = get_deploy_settings()
+def build_deploy_env(settings_file_path: Optional[str] = None) -> dict:
+    settings = get_deploy_settings(settings_file_path=settings_file_path)
     enabled_urls = [
         item['url']
         for item in settings['steamcmd_sources']
@@ -309,7 +314,7 @@ def build_deploy_env() -> dict:
     return env
 
 
-def _get_steam_env_info(settings: dict = None) -> dict:
+def get_steam_env_info(settings: Optional[dict] = None) -> dict:
     env_user = (os.getenv('STEAM_USER') or '').strip()
     env_password = (os.getenv('STEAM_PASSWORD') or '').strip()
     env_configured = bool(env_user and env_password)
@@ -344,128 +349,89 @@ def _get_steam_env_info(settings: dict = None) -> dict:
     }
 
 
-def _build_deploy_response(settings: dict) -> dict:
+def build_deploy_response(settings: dict) -> dict:
     return {
         'success': True,
         'deploy_mode': settings['deploy_mode'],
         'steamcmd_sources': settings['steamcmd_sources'],
-        'steam_account': _public_steam_account(settings.get('steam_account')),
-        'defaults': _public_default_deploy_settings(),
-        'env_info': _get_steam_env_info(settings),
+        'steam_account': public_steam_account(settings.get('steam_account')),
+        'defaults': public_default_deploy_settings(),
+        'env_info': get_steam_env_info(settings),
     }
 
 
-def _settings_login_required(f):
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        if os.getenv('CONSOLE_AUTH_DISABLED', '0') == '1':
-            return f(*args, **kwargs)
-        if 'logged_in' not in session:
-            return redirect('/login')
-        return f(*args, **kwargs)
-    return wrapper
-
-
-def _settings_api_login_required(f):
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        if os.getenv('CONSOLE_AUTH_DISABLED', '0') == '1':
-            return f(*args, **kwargs)
-        if 'logged_in' not in session:
-            return jsonify({'success': False, 'error': '未登录或登录已过期'}), 401
-        return f(*args, **kwargs)
-    return wrapper
-
-
-@settings_bp.route('/settings')
-@_settings_login_required
-def settings_page():
-    return render_template('settings.html')
-
-
-@settings_bp.route('/api/settings/deploy', methods=['GET'])
-@_settings_api_login_required
-def api_get_deploy_settings():
-    settings = get_deploy_settings()
-    return jsonify(_build_deploy_response(settings))
-
-
-@settings_bp.route('/api/settings/deploy', methods=['PUT', 'POST'])
-@_settings_api_login_required
-def api_update_deploy_settings():
-    payload = request.get_json(silent=True)
+def update_deploy_settings(
+    payload: Dict,
+    logs_dir: Optional[str] = None,
+    settings_file_path: Optional[str] = None,
+) -> Tuple[Optional[dict], Optional[str], int]:
+    """校验并保存部署设置，返回 (updated_settings, error_msg, status_code)。"""
     if not isinstance(payload, dict):
-        return jsonify({'success': False, 'error': '请求体必须为 JSON 对象'}), 400
+        return None, '请求体必须为 JSON 对象', 400
 
     with _SETTINGS_LOCK:
-        current = _load_settings_unlocked()
+        current = load_settings_unlocked(settings_file_path=settings_file_path)
 
         if 'deploy_mode' in payload:
             mode = str(payload.get('deploy_mode') or '').strip()
             if mode not in VALID_DEPLOY_MODES:
-                return jsonify({'success': False, 'error': f'不支持的下载方式: {mode}'}), 400
+                return None, f'不支持的下载方式: {mode}', 400
             current['deploy_mode'] = mode
 
         if 'steamcmd_sources' in payload:
-            sources, err = _normalize_sources_list(payload.get('steamcmd_sources'), strict=True)
+            sources, err = normalize_sources_list(payload.get('steamcmd_sources'), strict=True)
             if err:
-                return jsonify({'success': False, 'error': err}), 400
+                return None, err, 400
             current['steamcmd_sources'] = sources
 
         if 'steam_account' in payload:
-            account, err = _normalize_steam_account(
+            account, err = normalize_steam_account(
                 payload.get('steam_account'),
                 existing_account=current.get('steam_account'),
                 strict=True,
             )
             if err:
-                return jsonify({'success': False, 'error': err}), 400
+                return None, err, 400
             current['steam_account'] = account
 
         try:
-            _save_settings_unlocked(current)
+            save_settings_unlocked(
+                current,
+                logs_dir=logs_dir,
+                settings_file_path=settings_file_path,
+            )
         except OSError as exc:
-            logger.log_api_call('/api/settings/deploy', request.method, {}, 'failed', str(exc))
-            return jsonify({'success': False, 'error': f'保存设置失败: {exc}'}), 500
+            return None, f'保存设置失败: {exc}', 500
 
-    logger.log_api_call(
-        '/api/settings/deploy',
-        request.method,
-        {
-            'deploy_mode': current['deploy_mode'],
-            'enabled_sources': [s['id'] for s in current['steamcmd_sources'] if s.get('enabled')],
-            'steam_account_configured': bool(
-                current.get('steam_account', {}).get('username')
-                and current.get('steam_account', {}).get('password')
-            ),
-        },
-        'success',
-    )
-    return jsonify(_build_deploy_response(current))
+    return current, None, 200
 
 
-@settings_bp.route('/api/settings/deploy/reset', methods=['POST'])
-@_settings_api_login_required
-def api_reset_deploy_settings():
-    payload = request.get_json(silent=True) or {}
-    scope = str(payload.get('scope') or 'all').strip().lower()
-    if scope not in ('all', 'sources', 'mode', 'account'):
-        scope = 'all'
+def reset_deploy_settings(
+    scope: str = 'all',
+    logs_dir: Optional[str] = None,
+    settings_file_path: Optional[str] = None,
+) -> Tuple[Optional[dict], str, Optional[str], int]:
+    """按 scope 重置部署设置，返回 (updated_settings, normalized_scope, error_msg, status_code)。"""
+    norm_scope = str(scope or 'all').strip().lower()
+    if norm_scope not in ('all', 'sources', 'mode', 'account'):
+        norm_scope = 'all'
 
-    defaults = _default_deploy_settings()
+    defaults = default_deploy_settings()
     with _SETTINGS_LOCK:
-        current = _load_settings_unlocked()
-        if scope in ('all', 'mode'):
+        current = load_settings_unlocked(settings_file_path=settings_file_path)
+        if norm_scope in ('all', 'mode'):
             current['deploy_mode'] = defaults['deploy_mode']
-        if scope in ('all', 'sources'):
+        if norm_scope in ('all', 'sources'):
             current['steamcmd_sources'] = defaults['steamcmd_sources']
-        if scope in ('all', 'account'):
+        if norm_scope in ('all', 'account'):
             current['steam_account'] = defaults['steam_account']
         try:
-            _save_settings_unlocked(current)
+            save_settings_unlocked(
+                current,
+                logs_dir=logs_dir,
+                settings_file_path=settings_file_path,
+            )
         except OSError as exc:
-            logger.log_api_call('/api/settings/deploy/reset', 'POST', {'scope': scope}, 'failed', str(exc))
-            return jsonify({'success': False, 'error': f'重置设置失败: {exc}'}), 500
+            return None, norm_scope, f'重置设置失败: {exc}', 500
 
-    logger.log_api_call('/api/settings/deploy/reset', 'POST', {'scope': scope}, 'success')
-    return jsonify(_build_deploy_response(current))
+    return current, norm_scope, None, 200

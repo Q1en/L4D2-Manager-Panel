@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
-from l4d2_maps import (
+from .l4d2_maps import (
     EXCLUDED_LOOSE_BSPS,
     EXCLUDED_MISSIONS,
     VPK_SIGNATURE,
@@ -39,7 +39,8 @@ MAX_CHUNK_SIZE = 16 * 1024 * 1024
 ALLOWED_PACKAGE_EXTS = {'.vpk', '.zip', '.rar', '.7z'}
 PROTECTED_ADDON_DIRS = {'sourcemod', 'metamod', 'stripper', 'tickrate_enabler'}
 STAGING_DIR_NAME = '.map_staging'
-API_SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'L4D2_Manager_API.sh')
+APP_BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+API_SCRIPT_PATH = os.path.join(APP_BASE_DIR, 'L4D2_Manager_API.sh')
 
 STALE_UPLOAD_TTL_SECONDS = 7 * 86400
 MAX_TASK_HISTORY = 100

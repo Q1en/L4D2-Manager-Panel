@@ -5,10 +5,10 @@ import os
 import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from flask import has_request_context, request, session
 
+from core.context import current_request
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LOG_FILE = os.path.join(BASE_DIR, "logs", "server_operations.jsonl")
 DEFAULT_MAX_BYTES = 5 * 1024 * 1024  # 单文件 5 MB
 DEFAULT_BACKUP_COUNT = 3             # 最多保留 3 个轮转备份
@@ -25,7 +25,7 @@ class L4D2Logger:
         backup_count: int = DEFAULT_BACKUP_COUNT,
         output_preview_limit: int = DEFAULT_OUTPUT_PREVIEW_LIMIT,
     ):
-        self.log_file_path = os.path.abspath(log_file_path or DEFAULT_LOG_FILE)
+        self._log_file_path = os.path.abspath(log_file_path or DEFAULT_LOG_FILE)
         self.max_bytes = max(64 * 1024, int(max_bytes))
         self.backup_count = max(0, int(backup_count))
         self.output_preview_limit = max(200, int(output_preview_limit))
@@ -39,15 +39,34 @@ class L4D2Logger:
         self._handler = self._build_handler()
         self._attach_handler(self._handler)
 
-    def _ensure_log_directory(self):
-        """确保日志目录存在。"""
-        log_dir = os.path.dirname(self.log_file_path)
+    @property
+    def log_file_path(self) -> str:
+        return self._log_file_path
+
+    @log_file_path.setter
+    def log_file_path(self, new_path: str) -> None:
+        self.configure(log_file_path=new_path)
+
+    def configure(self, log_file_path: Optional[str] = None) -> None:
+        if not log_file_path:
+            return
+        resolved = os.path.abspath(log_file_path)
+        with self._lock:
+            if resolved == self._log_file_path:
+                return
+            self._log_file_path = resolved
+            self._ensure_log_directory()
+            self._handler = self._build_handler()
+            self._attach_handler(self._handler)
+
+    def _ensure_log_directory(self) -> None:
+        log_dir = os.path.dirname(self._log_file_path)
         if log_dir and not os.path.exists(log_dir):
             os.makedirs(log_dir, exist_ok=True)
 
     def _build_handler(self) -> RotatingFileHandler:
         handler = RotatingFileHandler(
-            filename=self.log_file_path,
+            filename=self._log_file_path,
             mode="a",
             maxBytes=self.max_bytes,
             backupCount=self.backup_count,
@@ -55,9 +74,10 @@ class L4D2Logger:
             delay=True,
         )
         handler.setFormatter(logging.Formatter("%(message)s"))
+        handler.handleError = lambda record: None
         return handler
 
-    def _attach_handler(self, handler: RotatingFileHandler):
+    def _attach_handler(self, handler: RotatingFileHandler) -> None:
         for existing in list(self._py_logger.handlers):
             self._py_logger.removeHandler(existing)
             try:
@@ -67,19 +87,25 @@ class L4D2Logger:
         self._py_logger.addHandler(handler)
 
     def _get_user_info(self) -> Dict[str, Any]:
-        """获取当前请求用户信息（安全兼容非请求上下文/后台线程）。"""
-        if not has_request_context():
+        """从 ContextVar 获取当前请求用户信息（安全兼容非请求上下文与后台线程）。"""
+        req = current_request.get()
+        if req is None:
             return {
                 "ip_address": "system",
                 "user_agent": "background",
                 "logged_in": False,
             }
-        forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-        ip_address = forwarded or request.remote_addr or "unknown"
+        forwarded = (req.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        client_host = req.client.host if req.client else None
+        ip_address = forwarded or client_host or "unknown"
+        logged_in = False
+        session_obj = req.scope.get("session")
+        if isinstance(session_obj, dict):
+            logged_in = bool(session_obj.get("logged_in", False))
         return {
             "ip_address": ip_address,
-            "user_agent": request.headers.get("User-Agent", "unknown"),
-            "logged_in": bool(session.get("logged_in", False)),
+            "user_agent": req.headers.get("user-agent", "unknown"),
+            "logged_in": logged_in,
         }
 
     def _create_log_entry(
@@ -89,7 +115,6 @@ class L4D2Logger:
         status: str = "success",
         error_message: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """创建单条结构化审计日志条目。"""
         log_entry: Dict[str, Any] = {
             "timestamp": datetime.now().isoformat(),
             "action": action,
@@ -101,27 +126,21 @@ class L4D2Logger:
             log_entry["error_message"] = str(error_message)
         return log_entry
 
-    def _write_log(self, log_entry: Dict[str, Any]):
-        """线程安全地以 JSONL 追加写入日志。"""
+    def _write_log(self, log_entry: Dict[str, Any]) -> None:
         try:
             line = json.dumps(log_entry, ensure_ascii=False, separators=(",", ":"), default=str)
             with self._lock:
                 self._ensure_log_directory()
                 self._py_logger.info(line)
-        except Exception as e:
-            print(f"日志写入失败: {e}")
-            try:
-                print(f"日志内容: {json.dumps(log_entry, ensure_ascii=False, default=str)}")
-            except Exception:
-                pass
+        except Exception as exc:
+            print(f"日志写入失败: {exc}")
 
     def _iter_log_files_newest_first(self) -> List[str]:
-        """按最新到最旧顺序返回当前存在的日志文件及轮转备份列表。"""
         files: List[str] = []
-        if os.path.exists(self.log_file_path):
-            files.append(self.log_file_path)
+        if os.path.exists(self._log_file_path):
+            files.append(self._log_file_path)
         for idx in range(1, self.backup_count + 1):
-            rotated = f"{self.log_file_path}.{idx}"
+            rotated = f"{self._log_file_path}.{idx}"
             if os.path.exists(rotated):
                 files.append(rotated)
         return files
@@ -132,16 +151,12 @@ class L4D2Logger:
         details: Dict[str, Any],
         status: str = "success",
         error_message: Optional[str] = None,
-    ):
-        """记录操作日志。"""
+    ) -> None:
         log_entry = self._create_log_entry(action, details, status, error_message)
         self._write_log(log_entry)
 
-    def log_login_attempt(self, username: str, success: bool, ip_address: Optional[str] = None):
-        """记录登录尝试。"""
-        resolved_ip = ip_address
-        if not resolved_ip:
-            resolved_ip = self._get_user_info().get("ip_address", "unknown")
+    def log_login_attempt(self, username: str, success: bool, ip_address: Optional[str] = None) -> None:
+        resolved_ip = ip_address or self._get_user_info().get("ip_address", "unknown")
         details = {
             "username": username,
             "ip_address": resolved_ip,
@@ -150,8 +165,7 @@ class L4D2Logger:
         error_message = None if success else "用户名或密码错误"
         self.log_action("login_attempt", details, status, error_message)
 
-    def log_logout(self):
-        """记录登出。"""
+    def log_logout(self) -> None:
         self.log_action("logout", {})
 
     def log_api_call(
@@ -161,8 +175,7 @@ class L4D2Logger:
         params: Optional[Dict[str, Any]] = None,
         response_status: str = "success",
         error_message: Optional[str] = None,
-    ):
-        """记录 API 调用。"""
+    ) -> None:
         details = {
             "endpoint": endpoint,
             "method": method,
@@ -176,8 +189,7 @@ class L4D2Logger:
         success: bool,
         output: Optional[str] = None,
         error_message: Optional[str] = None,
-    ):
-        """记录脚本执行。"""
+    ) -> None:
         output_preview = None
         output_truncated = False
         if output is not None:
@@ -202,7 +214,6 @@ class L4D2Logger:
         self.log_action("script_execution", details, status, error_message)
 
     def get_logs(self, limit: int = 100, action_filter: Optional[str] = None) -> List[Dict[str, Any]]:
-        """按时间倒序获取日志记录（跨轮转文件读取，满足条数即早停）。"""
         safe_limit = max(1, min(int(limit), 5000))
         results: List[Dict[str, Any]] = []
 
@@ -234,12 +245,11 @@ class L4D2Logger:
                         if len(results) >= safe_limit:
                             return results
             return results
-        except Exception as e:
-            print(f"读取日志失败: {e}")
+        except Exception as exc:
+            print(f"读取日志失败: {exc}")
             return results
 
-    def clear_logs(self):
-        """清空当前日志及所有轮转备份文件，并记录清空操作。"""
+    def clear_logs(self) -> None:
         try:
             with self._lock:
                 self._handler.close()
@@ -251,10 +261,9 @@ class L4D2Logger:
                 self._handler = self._build_handler()
                 self._attach_handler(self._handler)
                 self.log_action("clear_logs", {"message": "日志已清空"})
-        except Exception as e:
-            print(f"清空日志失败: {e}")
+        except Exception as exc:
+            print(f"清空日志失败: {exc}")
             raise
 
 
-# 全局日志实例
 logger = L4D2Logger()

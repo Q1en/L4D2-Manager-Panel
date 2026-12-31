@@ -1,3 +1,4 @@
+import asyncio
 import atexit
 from collections import deque
 import errno
@@ -14,10 +15,10 @@ import subprocess
 import termios
 import threading
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SERVER_ROOT = os.getenv('SERVER_ROOT', '/home/steam/l4d2server')
 DEFAULT_LOGS_DIR = os.path.join(BASE_DIR, 'logs')
 
@@ -200,6 +201,51 @@ class SseSubscriber:
                     pass
 
 
+class AsyncSseSubscriber:
+    """单个 FastAPI 异步 SSE 连接的事件订阅队列（由后台 PTY 读线程通过 loop.call_soon_threadsafe 零延迟唤醒）。"""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, maxsize: int = 512):
+        self._loop = loop
+        self._queue: "asyncio.Queue[Optional[Dict]]" = asyncio.Queue(maxsize=maxsize)
+        self.closed = False
+
+    def _enqueue_on_loop(self, item: Optional[Dict]) -> None:
+        if self.closed and item is not None:
+            return
+        try:
+            self._queue.put_nowait(item)
+        except asyncio.QueueFull:
+            try:
+                self._queue.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+            try:
+                self._queue.put_nowait(item)
+            except asyncio.QueueFull:
+                pass
+
+    def push(self, event: Dict) -> None:
+        if self.closed:
+            return
+        try:
+            self._loop.call_soon_threadsafe(self._enqueue_on_loop, event)
+        except RuntimeError:
+            self.closed = True
+
+    async def get(self, timeout: float = 10.0) -> Optional[Dict]:
+        if self.closed:
+            return None
+        return await asyncio.wait_for(self._queue.get(), timeout=timeout)
+
+    def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            try:
+                self._loop.call_soon_threadsafe(self._enqueue_on_loop, None)
+            except RuntimeError:
+                pass
+
+
 class PtySession:
     """单个运行中 L4D2 实例的 PTY 会话与内存日志环形缓冲。"""
 
@@ -283,7 +329,7 @@ class PtyInstanceManager:
         self._op_locks: Dict[str, threading.Lock] = {}
 
         self._sub_lock = threading.Lock()
-        self._subscribers: Dict[str, Set[SseSubscriber]] = {}
+        self._subscribers: Dict[str, Set[Union[SseSubscriber, AsyncSseSubscriber]]] = {}
 
         self._shutdown_lock = threading.Lock()
         self._hooks_registered = False
@@ -1131,7 +1177,20 @@ class PtyInstanceManager:
             bucket.add(sub)
         return sub
 
-    def unsubscribe(self, key: str, sub: SseSubscriber) -> None:
+    def subscribe_async(
+        self,
+        key: str,
+        loop: Optional[asyncio.AbstractEventLoop] = None,
+    ) -> AsyncSseSubscriber:
+        safe_key = self._validate_key(key)
+        target_loop = loop or asyncio.get_running_loop()
+        sub = AsyncSseSubscriber(loop=target_loop)
+        with self._sub_lock:
+            bucket = self._subscribers.setdefault(safe_key, set())
+            bucket.add(sub)
+        return sub
+
+    def unsubscribe(self, key: str, sub: Union[SseSubscriber, AsyncSseSubscriber]) -> None:
         sub.close()
         with self._sub_lock:
             bucket = self._subscribers.get(key)
@@ -1139,6 +1198,9 @@ class PtyInstanceManager:
                 bucket.discard(sub)
                 if not bucket:
                     self._subscribers.pop(key, None)
+
+    def unsubscribe_async(self, key: str, sub: AsyncSseSubscriber) -> None:
+        self.unsubscribe(key, sub)
 
     def get_subscriber_count(self, key: Optional[str] = None) -> int:
         with self._sub_lock:

@@ -38,7 +38,11 @@ mkdir -p "$PluginSourceDir" "$ReceiptsDir" "$InstallerDir" "$ServerRoot"
 
 # 通过 unbuffer 运行 steamcmd 并清洗 ANSI 转义码，保证日志可流式输出到前端
 function Invoke-SteamCMD() {
-    unbuffer "$SteamCMDDir/steamcmd.sh" "$@" | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+    if command -v unbuffer >/dev/null 2>&1; then
+        unbuffer "$SteamCMDDir/steamcmd.sh" "$@" | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+    else
+        "$SteamCMDDir/steamcmd.sh" "$@" | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+    fi
     return ${PIPESTATUS[0]}
 }
 
